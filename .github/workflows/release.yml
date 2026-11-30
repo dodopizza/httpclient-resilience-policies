@@ -52,14 +52,14 @@ jobs:
 
       - name: Extract package suffix from tag
         id: extract-version-suffix
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          VERSION: ${{ steps.extract-version.outputs.package_version }}
         run: |
-          ref=${{ github.ref }}
-          prerelease=${{ github.event.release.prerelease }}
-          version=${{ steps.extract-version.outputs.package_version }}
           shopt -s extglob
-          suffix=${ref##*/v"${version}"?(-)}
+          suffix=${GITHUB_REF##*/v"${VERSION}"?(-)}
           echo "Version suffix: $suffix"
-          if [ -z "${suffix// }" ] && [ $prerelease == "true" ]; then exit 1; fi
+          if [ -z "${suffix// }" ] && [ "$PRERELEASE" == "true" ]; then exit 1; fi
           echo "version_suffix=$suffix" >> "$GITHUB_OUTPUT"
 
       - name: Setup dotnet
@@ -68,10 +68,13 @@ jobs:
           dotnet-version: 11.0.x
 
       - name: Build and publish library to NuGet
+        env:
+          VERSION_SUFFIX: ${{ steps.extract-version-suffix.outputs.version_suffix }}
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           dotnet build --configuration Release ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj
-          dotnet pack --no-restore --no-build --configuration Release --version-suffix "${{ steps.extract-version-suffix.outputs.version_suffix }}" --output out/ ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj
-          dotnet nuget push out/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }}
+          dotnet pack --no-restore --no-build --configuration Release --version-suffix "$VERSION_SUFFIX" --output out/ ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj
+          dotnet nuget push out/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -97,4 +100,5 @@ jobs:
       - name: Upload package and symbols assets
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ github.event.release.tag_name }}" out/*.nupkg out/*.snupkg --repo "${{ github.repository }}"
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" out/*.nupkg out/*.snupkg --repo "$GITHUB_REPOSITORY"

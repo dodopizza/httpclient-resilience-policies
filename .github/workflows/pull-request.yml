@@ -16,7 +16,7 @@ jobs:
       - name: Get source version
         id: source-version
         run: |
-          echo "Source branch: ${{ github.head_ref }}"
+          echo "Source branch: $GITHUB_HEAD_REF"
           version=$(cat ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj | grep "<VersionPrefix>" | sed -e "s/ *<\/*VersionPrefix>//g")
           echo "Source version: $version"
           if [ -z "${version// }" ]; then exit 1; fi
@@ -29,7 +29,7 @@ jobs:
       - name: Get target version
         id: target-version
         run: |
-          echo "Target branch: ${{ github.base_ref }}"
+          echo "Target branch: $GITHUB_BASE_REF"
           version=$(cat ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj | grep "<VersionPrefix>" | sed -e "s/ *<\/*VersionPrefix>//g")
           echo "Target version: $version"
           if [ -z "${version// }" ]; then exit 1; fi
@@ -37,9 +37,9 @@ jobs:
 
       - name: Compare versions
         run: |
-          versions=(${{ env.source_version }} ${{ env.target_version }})
+          versions=("$source_version" "$target_version")
           IFS=$'\n' sorted_versions=($(sort -V <<<"${versions[*]}")); unset IFS
-          if [ $sorted_versions == ${{ env.source_version }} ]; then exit 1; fi
+          if [ "$sorted_versions" == "$source_version" ]; then exit 1; fi
         env:
           source_version: ${{ steps.source-version.outputs.version }}
           target_version: ${{ steps.target-version.outputs.version }}

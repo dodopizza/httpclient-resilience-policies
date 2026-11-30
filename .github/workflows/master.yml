@@ -61,6 +61,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.extract-version.outputs.package_version }}
         run: |
-          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0].body // empty' > notes.md
-          if [ ! -s notes.md ]; then git log --format=%B -n 1 "${{ github.sha }}" > notes.md; fi
-          gh release create "v$VERSION" --draft --title "Release v$VERSION" --notes-file notes.md --target "${{ github.sha }}"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].body // empty' > notes.md
+          if [ ! -s notes.md ]; then git log --format=%B -n 1 "$GITHUB_SHA" > notes.md; fi
+          gh release create "v$VERSION" --draft --title "Release v$VERSION" --notes-file notes.md --target "$GITHUB_SHA"
