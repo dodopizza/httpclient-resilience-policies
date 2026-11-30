@@ -27,7 +27,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		}
 
 		[Test]
-		public void Default_should_be_jitter_with_default_retry_count()
+		public void Default_should_use_default_retry_count()
 		{
 			var settings = new RetryPolicySettings();
 

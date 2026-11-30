@@ -134,7 +134,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			await wrapper.Client.GetAsync("http://localhost");
 
 			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(2));
-			// The header keeps whole seconds, so the wait is somewhere within the next two seconds.
+			// The request itself takes part of the two seconds, so the wait is a little shorter.
 			Assert.That(sleepDurations, Has.Exactly(1).InRange(TimeSpan.Zero, TimeSpan.FromSeconds(2)));
 		}
 
