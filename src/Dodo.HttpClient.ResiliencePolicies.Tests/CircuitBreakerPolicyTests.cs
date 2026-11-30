@@ -1,9 +1,12 @@
 using System;
 using System.Net;
+using System.Net.Http;
 using System.Threading.Tasks;
 using Dodo.HttpClientResiliencePolicies.CircuitBreakerPolicy;
 using Dodo.HttpClientResiliencePolicies.RetryPolicy;
 using Dodo.HttpClientResiliencePolicies.Tests.DSL;
+using Dodo.HttpClientResiliencePolicies.Tests.Fakes;
+using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Polly.CircuitBreaker;
 
@@ -85,6 +88,78 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				await Helper.InvokeMultipleHttpRequests(wrapper.Client, taskCount));
 
 			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(taskCount));
+		}
+
+		[Test]
+		public async Task Should_half_open_and_reset_after_break_when_host_recovers()
+		{
+			var breaks = 0;
+			var halfOpens = 0;
+			var resets = 0;
+			var settings = BuildRecoverySettings();
+			settings.OnBreak = (_, __) => breaks++;
+			settings.OnHalfOpen = () => halfOpens++;
+			settings.OnReset = () => resets++;
+			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.ServiceUnavailable);
+			var client = CreateClient(handler, settings);
+
+			await client.GetAsync("http://localhost");
+			await client.GetAsync("http://localhost");
+			await Assert.CatchAsync<BrokenCircuitException>(async () => await client.GetAsync("http://localhost"));
+
+			handler.StatusCode = HttpStatusCode.OK;
+			await Task.Delay(RecoveryBreak * 2);
+			var response = await client.GetAsync("http://localhost");
+
+			Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+			Assert.That(breaks, Is.EqualTo(1));
+			Assert.That(halfOpens, Is.EqualTo(1));
+			Assert.That(resets, Is.EqualTo(1));
+		}
+
+		[Test]
+		public async Task Should_recover_after_break_with_default_handlers()
+		{
+			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.ServiceUnavailable);
+			var client = CreateClient(handler, BuildRecoverySettings());
+
+			await client.GetAsync("http://localhost");
+			await client.GetAsync("http://localhost");
+			await Assert.CatchAsync<BrokenCircuitException>(async () => await client.GetAsync("http://localhost"));
+
+			handler.StatusCode = HttpStatusCode.OK;
+			await Task.Delay(RecoveryBreak * 2);
+			var halfOpenResponse = await client.GetAsync("http://localhost");
+			var closedResponse = await client.GetAsync("http://localhost");
+
+			Assert.That(halfOpenResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+			Assert.That(closedResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+		}
+
+		private static readonly TimeSpan RecoveryBreak = TimeSpan.FromMilliseconds(200);
+
+		private static ResiliencePoliciesSettings BuildRecoverySettings()
+		{
+			return new ResiliencePoliciesSettings
+			{
+				RetryPolicySettings = RetryPolicySettings.Constant(0),
+				CircuitBreakerPolicySettings = new CircuitBreakerPolicySettings(
+					failureThreshold: 0.5,
+					minimumThroughput: 2,
+					durationOfBreak: RecoveryBreak,
+					samplingDuration: TimeSpan.FromSeconds(10)),
+			};
+		}
+
+		private static HttpClient CreateClient(HttpMessageHandler handler, ResiliencePoliciesSettings settings)
+		{
+			var services = new ServiceCollection();
+			services
+				.AddHttpClient("TestClient")
+				.AddResiliencePolicies(settings)
+				.ConfigurePrimaryHttpMessageHandler(() => handler);
+
+			return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient("TestClient");
 		}
 
 		private static CircuitBreakerPolicySettings BuildCircuitBreakerSettings(int throughput)

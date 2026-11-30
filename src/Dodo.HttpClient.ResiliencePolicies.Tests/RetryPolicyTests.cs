@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -113,6 +114,28 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			stopWatch.Stop();
 
 			Assert.That(3.0d, Is.GreaterThanOrEqualTo(stopWatch.Elapsed.TotalSeconds).Within(0.1));
+		}
+
+		[Test]
+		public async Task Should_wait_until_RetryAfter_date()
+		{
+			var sleepDurations = new ConcurrentBag<TimeSpan>();
+			var settings = new ResiliencePoliciesSettings
+			{
+				RetryPolicySettings = RetryPolicySettings.Constant(1),
+				OnRetry = (_, sleep) => sleepDurations.Add(sleep),
+			};
+			var wrapper = Create.HttpClientWrapperWrapperBuilder
+				.WithStatusCode(HttpStatusCode.ServiceUnavailable)
+				.WithRetryAfterHeader(DateTime.UtcNow.AddSeconds(2))
+				.WithResiliencePolicySettings(settings)
+				.Please();
+
+			await wrapper.Client.GetAsync("http://localhost");
+
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(2));
+			// The header keeps whole seconds, so the wait is somewhere within the next two seconds.
+			Assert.That(sleepDurations, Has.Exactly(1).InRange(TimeSpan.Zero, TimeSpan.FromSeconds(2)));
 		}
 
 		[Test]
