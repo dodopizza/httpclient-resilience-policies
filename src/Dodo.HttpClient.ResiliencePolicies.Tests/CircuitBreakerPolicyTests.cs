@@ -170,13 +170,15 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				minimumThroughput: 2,
 				durationOfBreak: TimeSpan.FromMinutes(1),
 				samplingDuration: TimeSpan.FromSeconds(10));
-			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.ServiceUnavailable);
+			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.OK);
 			var client = CreateClient(handler, settings);
 
 			await client.GetAsync("http://localhost");
-			handler.StatusCode = HttpStatusCode.OK;
+			handler.StatusCode = HttpStatusCode.ServiceUnavailable;
+			// The breaker checks the ratio on a failure: one out of two is 0.5, which opens it at the default
+			// threshold, but not at 0.9.
 			await client.GetAsync("http://localhost");
-			// One failure out of two is 0.5: it opens the breaker at the default threshold, but not at 0.9.
+			handler.StatusCode = HttpStatusCode.OK;
 			var response = await client.GetAsync("http://localhost");
 
 			Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));

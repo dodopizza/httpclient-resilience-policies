@@ -37,12 +37,13 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		[Test]
 		public void Default_should_be_jitter_around_default_median()
 		{
-			// Jitter around a two second median adds up to far more than constant 20 ms delays.
-			var total = Enumerable.Range(0, 20)
-				.SelectMany(_ => new RetryPolicySettings().SleepProvider.Durations)
-				.Aggregate(TimeSpan.Zero, (sum, delay) => sum + delay);
+			var series = Enumerable.Range(0, 20).Select(_ => new RetryPolicySettings().SleepProvider.Durations.ToArray()).ToArray();
+			var total = series.SelectMany(delays => delays).Aggregate(TimeSpan.Zero, (sum, delay) => sum + delay);
 
+			// Around a two second median the delays add up to far more than constant 20 ms ones,
+			// and unlike constant delays they differ from one series to another.
 			Assert.That(total, Is.GreaterThan(TimeSpan.FromSeconds(8)));
+			Assert.That(series.Select(delays => delays[0]).Distinct().Count(), Is.GreaterThan(1));
 		}
 
 		[Test]
