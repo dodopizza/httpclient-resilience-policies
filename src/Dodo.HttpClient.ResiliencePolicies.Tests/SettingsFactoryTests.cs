@@ -36,8 +36,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			await Helper.InvokeMultipleHttpRequests(client, 4);
 			await Helper.InvokeMultipleHttpRequests(client, 4);
 
-			Assert.AreEqual(1, factoryCalls);
-			Assert.AreSame(marker, resolved);
+			Assert.That(factoryCalls, Is.EqualTo(1));
+			Assert.That(resolved, Is.SameAs(marker));
 		}
 
 		[Test]
@@ -54,11 +54,11 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 					return new ResiliencePoliciesSettings();
 				});
 
-			Assert.AreEqual(0, factoryCalls);
+			Assert.That(factoryCalls, Is.EqualTo(0));
 		}
 
 		[Test]
-		public void Should_break_and_keep_circuit_open_between_requests()
+		public async Task Should_break_and_keep_circuit_open_between_requests()
 		{
 			var breaks = 0;
 			var client = CreateClient(
@@ -76,12 +76,12 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 					OnBreak = (response, time) => Interlocked.Increment(ref breaks),
 				});
 
-			Assert.CatchAsync<BrokenCircuitException>(async () =>
+			await Assert.CatchAsync<BrokenCircuitException>(async () =>
 				await Helper.InvokeMultipleHttpRequests(client, 4));
-			Assert.CatchAsync<BrokenCircuitException>(async () =>
+			await Assert.CatchAsync<BrokenCircuitException>(async () =>
 				await Helper.InvokeMultipleHttpRequests(client, 1));
 
-			Assert.AreEqual(1, breaks);
+			Assert.That(breaks, Is.EqualTo(1));
 		}
 
 		[Test]

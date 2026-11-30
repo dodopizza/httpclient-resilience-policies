@@ -13,7 +13,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 	public class CircuitBreakerTests
 	{
 		[Test]
-		public void Should_break_after_4_concurrent_calls()
+		public async Task Should_break_after_4_concurrent_calls()
 		{
 			const int retryCount = 5;
 			const int minimumThroughput = 2;
@@ -29,10 +29,10 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.Please();
 
 			const int taskCount = 4;
-			Assert.CatchAsync<BrokenCircuitException>(async () =>
+			await Assert.CatchAsync<BrokenCircuitException>(async () =>
 				await Helper.InvokeMultipleHttpRequests(wrapper.Client, taskCount));
 
-			Assert.LessOrEqual(wrapper.NumberOfCalls, taskCount);
+			Assert.That(wrapper.NumberOfCalls, Is.LessThanOrEqualTo(taskCount));
 		}
 
 		[Test]
@@ -53,18 +53,18 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.Please();
 
 			const int taskCount = 4;
-			Assert.CatchAsync<BrokenCircuitException>(async () =>
+			await Assert.CatchAsync<BrokenCircuitException>(async () =>
 				await Helper.InvokeMultipleHttpRequests(wrapper.Client, taskCount,
 					"http://ru-prod.com/Test1/Test2"));
 
 			await Helper.InvokeMultipleHttpRequests(wrapper.Client, taskCount,
 				"http://ee-prod.com/Test3/Test4/Test5");
 
-			Assert.AreEqual(minimumThroughput + taskCount, wrapper.NumberOfCalls);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(minimumThroughput + taskCount));
 		}
 
 		[Test]
-		public void Should_not_break_on_429()
+		public async Task Should_not_break_on_429()
 		{
 			const int retryCount = 5;
 			const int minimumThroughput = 2;
@@ -81,10 +81,10 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.Please();
 
 			const int taskCount = 4;
-			Assert.DoesNotThrowAsync(async () =>
+			await Assert.DoesNotThrowAsync(async () =>
 				await Helper.InvokeMultipleHttpRequests(wrapper.Client, taskCount));
 
-			Assert.AreEqual(wrapper.NumberOfCalls, taskCount);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(taskCount));
 		}
 
 		private static CircuitBreakerPolicySettings BuildCircuitBreakerSettings(int throughput)

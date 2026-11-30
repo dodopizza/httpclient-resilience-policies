@@ -25,7 +25,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 
 			await wrapper.Client.GetAsync("http://localhost");
 
-			Assert.AreEqual(Defaults.Retry.RetryCount, retryCounter);
+			Assert.That(retryCounter, Is.EqualTo(Defaults.Retry.RetryCount));
 		}
 
 		[Test]
@@ -44,7 +44,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 
 			await wrapper.Client.GetAsync("http://localhost");
 
-			Assert.AreEqual(Defaults.Retry.RetryCount, retryCounter);
+			Assert.That(retryCounter, Is.EqualTo(Defaults.Retry.RetryCount));
 		}
 	}
 }

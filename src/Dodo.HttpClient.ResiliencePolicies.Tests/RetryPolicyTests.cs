@@ -31,8 +31,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 
 			var result = await wrapper.Client.GetAsync("http://localhost");
 
-			Assert.AreEqual(HttpStatusCode.ServiceUnavailable, result.StatusCode);
-			Assert.AreEqual(retryCount + 1, wrapper.NumberOfCalls);
+			Assert.That(result.StatusCode, Is.EqualTo(HttpStatusCode.ServiceUnavailable));
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(retryCount + 1));
 		}
 
 		[Test]
@@ -51,7 +51,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			const int taskCount = 2;
 			await Helper.InvokeMultipleHttpRequests(wrapper.Client, taskCount);
 
-			Assert.AreEqual((retryCount + 1) * taskCount, wrapper.NumberOfCalls);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo((retryCount + 1) * taskCount));
 		}
 
 		[Test]
@@ -73,7 +73,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			const int taskCount = 2;
 			await Helper.InvokeMultipleHttpRequests(wrapper.Client, taskCount);
 
-			CollectionAssert.AreNotEquivalent(retryAttempts.First().Value, retryAttempts.Last().Value);
+			Assert.That(retryAttempts.Last().Value, Is.Not.EquivalentTo(retryAttempts.First().Value));
 		}
 
 		[Test]
@@ -91,7 +91,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 
 			await wrapper.Client.GetAsync("http://localhost");
 
-			Assert.AreEqual(retryCount + 1, wrapper.NumberOfCalls);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(retryCount + 1));
 		}
 
 		[Test]
@@ -116,7 +116,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		}
 
 		[Test]
-		public void Should_catch_timeout_because_of_overall_less_then_sleep_duration_of_RetryAfterDecorator()
+		public async Task Should_catch_timeout_because_of_overall_less_then_sleep_duration_of_RetryAfterDecorator()
 		{
 			const int retryCount = 3;
 			var settings = new ResiliencePoliciesSettings
@@ -130,7 +130,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.WithResiliencePolicySettings(settings)
 				.Please();
 
-			Assert.CatchAsync<TimeoutRejectedException>(async () =>
+			await Assert.CatchAsync<TimeoutRejectedException>(async () =>
 				await wrapper.Client.GetAsync("http://localhost"));
 		}
 

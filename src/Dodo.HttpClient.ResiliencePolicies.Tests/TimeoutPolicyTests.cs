@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using System.Net;
 using Dodo.HttpClientResiliencePolicies.RetryPolicy;
 using Dodo.HttpClientResiliencePolicies.Tests.DSL;
@@ -11,7 +12,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 	public class TimeoutPolicyTests
 	{
 		[Test]
-		public void Should_retry_5_times_200_status_code_because_of_per_try_timeout()
+		public async Task Should_retry_5_times_200_status_code_because_of_per_try_timeout()
 		{
 			const int retryCount = 5;
 			var settings = new ResiliencePoliciesSettings
@@ -25,14 +26,14 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.WithResiliencePolicySettings(settings)
 				.Please();
 
-			Assert.CatchAsync<TimeoutRejectedException>(async () =>
+			await Assert.CatchAsync<TimeoutRejectedException>(async () =>
 				await wrapper.Client.GetAsync("http://localhost"));
 
-			Assert.AreEqual(retryCount + 1, wrapper.NumberOfCalls);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(retryCount + 1));
 		}
 
 		[Test]
-		public void Should_fail_on_HttpClient_timeout_with_retry()
+		public async Task Should_fail_on_HttpClient_timeout_with_retry()
 		{
 			const int retryCount = 5;
 			var settings = new ResiliencePoliciesSettings
@@ -46,13 +47,13 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.WithResiliencePolicySettings(settings)
 				.Please();
 
-			Assert.CatchAsync<TimeoutRejectedException>(async () =>
+			await Assert.CatchAsync<TimeoutRejectedException>(async () =>
 				await wrapper.Client.GetAsync("http://localhost"));
-			Assert.AreEqual(2, wrapper.NumberOfCalls);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(2));
 		}
 
 		[Test]
-		public void Should_catch_timeout_because_of_overall_timeout()
+		public async Task Should_catch_timeout_because_of_overall_timeout()
 		{
 			var settings = new ResiliencePoliciesSettings
 			{
@@ -64,13 +65,13 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.WithResiliencePolicySettings(settings)
 				.Please();
 
-			Assert.CatchAsync<TimeoutRejectedException>(async () =>
+			await Assert.CatchAsync<TimeoutRejectedException>(async () =>
 				await wrapper.Client.GetAsync("http://localhost"));
-			Assert.AreEqual(1, wrapper.NumberOfCalls);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(1));
 		}
 
 		[Test]
-		public void Should_catch_timeout_1_times_because_of_overall_timeout_less_than_per_try_timeout()
+		public async Task Should_catch_timeout_1_times_because_of_overall_timeout_less_than_per_try_timeout()
 		{
 			const int retryCount = 5;
 			var settings = new ResiliencePoliciesSettings
@@ -85,10 +86,10 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.WithResiliencePolicySettings(settings)
 				.Please();
 
-			Assert.CatchAsync<TimeoutRejectedException>(async () =>
+			await Assert.CatchAsync<TimeoutRejectedException>(async () =>
 				await wrapper.Client.GetAsync("http://localhost"));
 
-			Assert.AreEqual(1, wrapper.NumberOfCalls);
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(1));
 		}
 
 		[Test]
@@ -104,7 +105,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.WithResiliencePolicySettings(settings)
 				.Please();
 
-			Assert.AreEqual(overallTimeoutInMilliseconds + 1000, wrapper.Client.Timeout.TotalMilliseconds);
+			Assert.That(wrapper.Client.Timeout.TotalMilliseconds, Is.EqualTo(overallTimeoutInMilliseconds + 1000));
 		}
 	}
 }

@@ -27,8 +27,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var client = factory.CreateClient(nameof(IMockJsonClient));
 
 			// Assert
-			Assert.NotNull(client);
-			Assert.AreEqual("http://example.com/", client.BaseAddress.AbsoluteUri);
+			Assert.That(client, Is.Not.Null);
+			Assert.That(client.BaseAddress.AbsoluteUri, Is.EqualTo("http://example.com/"));
 		}
 
 		[Test]
@@ -50,8 +50,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var client = factory.CreateClient("specificName");
 
 			// Assert
-			Assert.NotNull(client);
-			Assert.AreEqual("http://example.com/", client.BaseAddress.AbsoluteUri);
+			Assert.That(client, Is.Not.Null);
+			Assert.That(client.BaseAddress.AbsoluteUri, Is.EqualTo("http://example.com/"));
 		}
 
 		[Test]
@@ -77,8 +77,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var client = factory.CreateClient(nameof(IMockJsonClient));
 
 			// Assert
-			Assert.NotNull(client);
-			Assert.AreEqual(overallTimeout.Add(TimeSpan.FromMilliseconds(1000)), client.Timeout);
+			Assert.That(client, Is.Not.Null);
+			Assert.That(client.Timeout, Is.EqualTo(overallTimeout.Add(TimeSpan.FromMilliseconds(1000))));
 		}
 
 		[Test]
@@ -99,9 +99,9 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var client = factory.CreateClient(nameof(IMockJsonClient));
 
 			// Assert
-			Assert.NotNull(client);
+			Assert.That(client, Is.Not.Null);
 			var overallTimeout = TimeSpan.FromMilliseconds(Defaults.Timeout.TimeoutOverallInMilliseconds);
-			Assert.AreEqual(overallTimeout.Add(TimeSpan.FromMilliseconds(1000)), client.Timeout);
+			Assert.That(client.Timeout, Is.EqualTo(overallTimeout.Add(TimeSpan.FromMilliseconds(1000))));
 		}
 	}
 }
