@@ -41,7 +41,7 @@ jobs:
     needs: run-tests
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
 
       - name: Extract version
         id: extract-version
@@ -49,7 +49,7 @@ jobs:
           version=$(cat ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj | grep "<VersionPrefix>" | sed -e "s/ *<\/*VersionPrefix>//g")
           echo "Package version: $version"
           if [ -z "${version// }" ]; then exit 1; fi
-          echo "::set-output name=package_version::$version"
+          echo "package_version=$version" >> "$GITHUB_OUTPUT"
 
       - name: Extract package suffix from tag
         id: extract-version-suffix
@@ -61,7 +61,7 @@ jobs:
           suffix=${ref##*/v"${version}"?(-)}
           echo "Version suffix: $suffix"
           if [ -z "${suffix// }" ] && [ $prerelease == "true" ]; then exit 1; fi
-          echo "::set-output name=version_suffix::$suffix"
+          echo "version_suffix=$suffix" >> "$GITHUB_OUTPUT"
 
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
@@ -86,34 +86,16 @@ jobs:
 
     needs: build-and-publish
 
+    permissions:
+      contents: write
+
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: NuGet package
           path: out
 
-      - name: Get package
-        id: get-package
-        run: |
-          echo "::set-output name=package::$(ls out/ | grep '\.nupkg')"
-          echo "::set-output name=symbols::$(ls out/ | grep '\.snupkg')"
-
-      - name: Upload package asset
-        uses: actions/upload-release-asset@v1
+      - name: Upload package and symbols assets
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./out/${{ steps.get-package.outputs.package }}
-          asset_name: ${{ steps.get-package.outputs.package }}
-          asset_content_type: application/zip
-
-      - name: Upload symbols asset
-        uses: actions/upload-release-asset@v1
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          upload_url: ${{ github.event.release.upload_url }}
-          asset_path: ./out/${{ steps.get-package.outputs.symbols }}
-          asset_name: ${{ steps.get-package.outputs.symbols }}
-          asset_content_type: application/zip
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" out/*.nupkg out/*.snupkg --repo "${{ github.repository }}"

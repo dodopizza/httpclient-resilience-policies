@@ -41,8 +41,12 @@ jobs:
 
     needs: run-tests
 
+    permissions:
+      contents: write
+      pull-requests: read
+
     steps:
-      - uses: actions/checkout@v1
+      - uses: actions/checkout@v4
 
       - name: Extract version
         id: extract-version
@@ -50,27 +54,14 @@ jobs:
           version=$(cat ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj | grep "<VersionPrefix>" | sed -e "s/ *<\/*VersionPrefix>//g")
           echo "Package version: $version"
           if [ -z "${version// }" ]; then exit 1; fi
-          echo "::set-output name=package_version::$version"
+          echo "package_version=$version" >> "$GITHUB_OUTPUT"
 
-      - name: Extract latest commit message
-        id: latest-commit
-        run: |
-          echo "${{ github.ref }}"
-          echo "::set-output name=message::$(git log --format=%B -n 1 ${{ github.event.after }})"
-
-      - uses: jwalton/gh-find-current-pr@v1
-        id: find-pr
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Create release
-        id: create_release
-        uses: actions/create-release@latest
+      # Release notes are the body of the merged pull request, or the commit message for a direct push.
+      - name: Create release draft
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          tag_name: v${{ steps.extract-version.outputs.package_version }}
-          release_name: Release v${{ steps.extract-version.outputs.package_version }}
-          body: ${{ steps.find-pr.outputs.body || steps.latest-commit.outputs.message }}
-          draft: true
-          prerelease: false
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.extract-version.outputs.package_version }}
+        run: |
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" --jq '.[0].body // empty' > notes.md
+          if [ ! -s notes.md ]; then git log --format=%B -n 1 "${{ github.sha }}" > notes.md; fi
+          gh release create "v$VERSION" --draft --title "Release v$VERSION" --notes-file notes.md --target "${{ github.sha }}"
