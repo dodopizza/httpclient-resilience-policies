@@ -24,17 +24,22 @@ jobs:
 
     env:
       # Runtimes 3.1 and 5.0 do not start on current runner images (no OpenSSL 1.x),
-      # so every target is built by one SDK and its tests run on that SDK's runtime.
+      # so tests for those targets roll forward to runtime 6. Other targets run on their own runtime.
       DOTNET_ROLL_FORWARD: Major
 
     steps:
       - uses: actions/checkout@v4
 
+      # SDK 11 builds every target, SDK 6 and 10 are installed for their runtimes.
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 11.0.x
+          dotnet-version: |
+            6.0.x
+            10.0.x
+            11.0.x
 
       - name: Run tests
         run: |
+          dotnet --list-runtimes
           dotnet test --configuration Release --framework ${{ matrix.framework }} ./src/Dodo.HttpClient.ResiliencePolicies.Tests/Dodo.HttpClient.ResiliencePolicies.Tests.csproj /p:Framework=${{ matrix.framework }}
