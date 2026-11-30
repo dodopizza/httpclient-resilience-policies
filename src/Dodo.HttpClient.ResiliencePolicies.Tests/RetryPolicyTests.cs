@@ -15,16 +15,9 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 {
 	[TestFixture(false)]
 	[TestFixture(true)]
-	public class RetryPolicyTests
+	public class RetryPolicyTests(bool useSettingsFactory)
 	{
-		private readonly bool _useSettingsFactory;
-
-		public RetryPolicyTests(bool useSettingsFactory)
-		{
-			_useSettingsFactory = useSettingsFactory;
-		}
-
-		private HttpClientWrapperBuilder Builder => new HttpClientWrapperBuilder(_useSettingsFactory);
+		private HttpClientWrapperBuilder Builder => new(useSettingsFactory);
 
 		[Test]
 		public async Task Should_retry_3_times_when_client_returns_503()

@@ -8,24 +8,17 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Dodo.HttpClientResiliencePolicies.Tests.DSL
 {
-	public sealed class HttpClientWrapperBuilder
+	public sealed class HttpClientWrapperBuilder(bool useSettingsFactory = false)
 	{
 		private const string ClientName = "TestClient";
-		private readonly Uri _uri = new Uri("http://localhost");
+		private readonly Uri _uri = new("http://localhost");
 
-		private readonly Dictionary<string, HttpStatusCode> _hostsResponseCodes =
-			new Dictionary<string, HttpStatusCode>();
+		private readonly Dictionary<string, HttpStatusCode> _hostsResponseCodes = new();
 
-		private readonly bool _useSettingsFactory;
 		private ResiliencePoliciesSettings _resiliencePoliciesSettings;
 		private TimeSpan _responseLatency = TimeSpan.Zero;
 		private TimeSpan? _retryAfterSpan;
 		private DateTime? _retryAfterDate;
-
-		public HttpClientWrapperBuilder(bool useSettingsFactory = false)
-		{
-			_useSettingsFactory = useSettingsFactory;
-		}
 
 		public HttpClientWrapperBuilder WithStatusCode(HttpStatusCode statusCode)
 		{
@@ -79,7 +72,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests.DSL
 
 			var settings = _resiliencePoliciesSettings ?? new ResiliencePoliciesSettings();
 			var services = new ServiceCollection();
-			var builder = _useSettingsFactory
+			var builder = useSettingsFactory
 				// Same client as AddJsonClient, with the policies from the settings factory overload.
 				? services
 					.AddHttpClient<IMockJsonClient, MockJsonClient>(ClientName, client =>

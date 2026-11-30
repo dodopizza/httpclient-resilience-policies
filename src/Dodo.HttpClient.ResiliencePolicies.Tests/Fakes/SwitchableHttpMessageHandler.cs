@@ -5,14 +5,9 @@ using System.Threading.Tasks;
 
 namespace Dodo.HttpClientResiliencePolicies.Tests.Fakes
 {
-	public sealed class SwitchableHttpMessageHandler : HttpMessageHandler
+	public sealed class SwitchableHttpMessageHandler(HttpStatusCode statusCode) : HttpMessageHandler
 	{
-		public HttpStatusCode StatusCode { get; set; }
-
-		public SwitchableHttpMessageHandler(HttpStatusCode statusCode)
-		{
-			StatusCode = statusCode;
-		}
+		public HttpStatusCode StatusCode { get; set; } = statusCode;
 
 		protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,
 			CancellationToken cancellationToken)

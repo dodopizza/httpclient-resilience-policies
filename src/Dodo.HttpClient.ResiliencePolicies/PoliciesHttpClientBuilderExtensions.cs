@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Net.Http;
 using Dodo.HttpClientResiliencePolicies.CircuitBreakerPolicy;
 using Dodo.HttpClientResiliencePolicies.RetryPolicy;
@@ -6,7 +7,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Http;
 using Polly;
 using Polly.Extensions.Http;
-using Polly.Registry;
 using Polly.Timeout;
 
 namespace Dodo.HttpClientResiliencePolicies
@@ -16,82 +16,67 @@ namespace Dodo.HttpClientResiliencePolicies
 	/// </summary>
 	public static class PoliciesHttpClientBuilderExtensions
 	{
-		/// <summary>
-		/// Adds pre-configured resilience policies.
-		/// </summary>
-		/// <param name="clientBuilder">Configured HttpClient builder.</param>
-		/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to configure the client.</returns>
-		public static IHttpClientBuilder AddResiliencePolicies(
-			this IHttpClientBuilder clientBuilder)
+		extension(IHttpClientBuilder clientBuilder)
 		{
-			return clientBuilder
-				.AddResiliencePolicies(new ResiliencePoliciesSettings());
-		}
-
-		/// <summary>
-		/// Adds and configures custom resilience policies.
-		/// </summary>
-		/// <param name="clientBuilder">Configured HttpClient builder.</param>
-		/// <param name="settings">Custom resilience policy settings.</param>
-		/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to configure the client.</returns>
-		public static IHttpClientBuilder AddResiliencePolicies(
-			this IHttpClientBuilder clientBuilder,
-			ResiliencePoliciesSettings settings)
-		{
-			return clientBuilder
-				.AddTimeoutPolicy(settings.OverallTimeout)
-				.AddRetryPolicy(settings.RetryPolicySettings)
-				.AddCircuitBreakerPolicy(settings.CircuitBreakerPolicySettings)
-				.AddTimeoutPolicy(settings.TimeoutPerTry);
-		}
-
-		/// <summary>
-		/// Adds and configures custom resilience policies using services from the application container.
-		/// </summary>
-		/// <param name="clientBuilder">Configured HttpClient builder.</param>
-		/// <param name="settingsFactory">
-		/// Creates custom resilience policy settings. It is called on the first request of the named client,
-		/// and again on the next request if it throws or returns null. It receives the root service provider,
-		/// so resolve only singleton services from it, and it must not send requests through the same client.
-		/// </param>
-		/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to configure the client.</returns>
-		public static IHttpClientBuilder AddResiliencePolicies(
-			this IHttpClientBuilder clientBuilder,
-			Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
-		{
-			if (settingsFactory == null)
+			/// <summary>Adds pre-configured resilience policies.</summary>
+			public IHttpClientBuilder AddResiliencePolicies()
 			{
-				throw new ArgumentNullException(nameof(settingsFactory));
+				return clientBuilder
+					.AddResiliencePolicies(new ResiliencePoliciesSettings());
 			}
 
-			// The policies are a singleton of the container: the factory gets the root provider, which outlives
-			// the scopes of rotated handlers, and the circuit breaker keeps its state across handlers.
-			var key = new object();
-			clientBuilder.Services.AddKeyedSingleton(key, (services, _) => new LazyPolicies(settingsFactory, services));
-			return clientBuilder
-				.AddLazyPolicyHandler(key, (policies, _) => policies.OverallTimeout)
-				.AddLazyPolicyHandler(key, (policies, _) => policies.Retry)
-				.AddLazyPolicyHandler(key, (policies, message) => policies.CircuitBreaker(message))
-				.AddLazyPolicyHandler(key, (policies, _) => policies.TimeoutPerTry);
-		}
-
-		private static IHttpClientBuilder AddLazyPolicyHandler(
-			this IHttpClientBuilder clientBuilder,
-			object key,
-			Func<Policies, HttpRequestMessage, IAsyncPolicy<HttpResponseMessage>> selectPolicy)
-		{
-			return clientBuilder.AddHttpMessageHandler(services =>
+			/// <summary>Adds and configures custom resilience policies.</summary>
+			public IHttpClientBuilder AddResiliencePolicies(ResiliencePoliciesSettings settings)
 			{
-				var policies = services.GetRequiredKeyedService<LazyPolicies>(key);
-				return new PolicyHttpMessageHandler(message => selectPolicy(policies.Get(), message));
-			});
-		}
+				return clientBuilder
+					.AddTimeoutPolicy(settings.OverallTimeout)
+					.AddRetryPolicy(settings.RetryPolicySettings)
+					.AddCircuitBreakerPolicy(settings.CircuitBreakerPolicySettings)
+					.AddTimeoutPolicy(settings.TimeoutPerTry);
+			}
 
-		private static IHttpClientBuilder AddRetryPolicy(
-			this IHttpClientBuilder clientBuilder,
-			RetryPolicySettings settings)
-		{
-			return clientBuilder.AddPolicyHandler(BuildRetryPolicy(settings));
+			/// <summary>Adds custom resilience policies built lazily on the first request from the root container.</summary>
+			public IHttpClientBuilder AddResiliencePolicies(
+				Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
+			{
+				ArgumentNullException.ThrowIfNull(settingsFactory);
+
+				// Keyed singleton gives the factory the root provider and keeps breaker state across handler rotations.
+				var key = new object();
+				clientBuilder.Services.AddKeyedSingleton(key, (services, _) => new LazyPolicies(settingsFactory, services));
+				return clientBuilder
+					.AddLazyPolicyHandler(key, (policies, _) => policies.OverallTimeout)
+					.AddLazyPolicyHandler(key, (policies, _) => policies.Retry)
+					.AddLazyPolicyHandler(key, (policies, message) => policies.CircuitBreaker(message))
+					.AddLazyPolicyHandler(key, (policies, _) => policies.TimeoutPerTry);
+			}
+
+			private IHttpClientBuilder AddLazyPolicyHandler(
+				object key,
+				Func<Policies, HttpRequestMessage, IAsyncPolicy<HttpResponseMessage>> selectPolicy)
+			{
+				return clientBuilder.AddHttpMessageHandler(services =>
+				{
+					var policies = services.GetRequiredKeyedService<LazyPolicies>(key);
+					return new PolicyHttpMessageHandler(message => selectPolicy(policies.Get(), message));
+				});
+			}
+
+			private IHttpClientBuilder AddRetryPolicy(RetryPolicySettings settings)
+			{
+				return clientBuilder.AddPolicyHandler(BuildRetryPolicy(settings));
+			}
+
+			private IHttpClientBuilder AddCircuitBreakerPolicy(CircuitBreakerPolicySettings settings)
+			{
+				// One circuit breaker per host, so an unavailable upstream does not open the breaker for healthy hosts.
+				return clientBuilder.AddPolicyHandler(BuildCircuitBreakerPolicySelector(settings));
+			}
+
+			private IHttpClientBuilder AddTimeoutPolicy(TimeSpan timeout)
+			{
+				return clientBuilder.AddPolicyHandler(Policy.TimeoutAsync<HttpResponseMessage>(timeout));
+			}
 		}
 
 		private static IAsyncPolicy<HttpResponseMessage> BuildRetryPolicy(RetryPolicySettings settings)
@@ -102,28 +87,11 @@ namespace Dodo.HttpClientResiliencePolicies
 				.WaitAndRetryAsync(settings);
 		}
 
-		private static IHttpClientBuilder AddCircuitBreakerPolicy(
-			this IHttpClientBuilder clientBuilder,
-			CircuitBreakerPolicySettings settings)
-		{
-			// This implementation takes into consideration situations
-			// when you use the only HttpClient against different hosts.
-			// In this case we want to have separate CircuitBreaker metrics for each host.
-			// It allows us avoid situations when all requests to all hosts
-			// will be stopped by CircuitBreaker due to single host is not available.
-			return clientBuilder.AddPolicyHandler(BuildCircuitBreakerPolicySelector(settings));
-		}
-
 		private static Func<HttpRequestMessage, IAsyncPolicy<HttpResponseMessage>> BuildCircuitBreakerPolicySelector(
 			CircuitBreakerPolicySettings settings)
 		{
-			var registry = new PolicyRegistry();
-			return message =>
-			{
-				var policyKey = message.RequestUri.Host;
-				var policy = registry.GetOrAdd(policyKey, _ => BuildCircuitBreakerPolicy(settings));
-				return policy;
-			};
+			var policies = new ConcurrentDictionary<string, IAsyncPolicy<HttpResponseMessage>>();
+			return message => policies.GetOrAdd(message.RequestUri.Host, _ => BuildCircuitBreakerPolicy(settings));
 		}
 
 		private static IAsyncPolicy<HttpResponseMessage> BuildCircuitBreakerPolicy(
@@ -136,25 +104,12 @@ namespace Dodo.HttpClientResiliencePolicies
 				.AdvancedCircuitBreakerAsync(settings);
 		}
 
-		private static IHttpClientBuilder AddTimeoutPolicy(
-			this IHttpClientBuilder httpClientBuilder,
-			TimeSpan timeout)
+		private sealed class LazyPolicies(
+			Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory,
+			IServiceProvider services)
 		{
-			return httpClientBuilder.AddPolicyHandler(Policy.TimeoutAsync<HttpResponseMessage>(timeout));
-		}
-
-		private sealed class LazyPolicies
-		{
-			private readonly object _sync = new object();
-			private readonly Func<IServiceProvider, ResiliencePoliciesSettings> _settingsFactory;
-			private readonly IServiceProvider _services;
+			private readonly object _sync = new();
 			private volatile Policies _policies;
-
-			public LazyPolicies(Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory, IServiceProvider services)
-			{
-				_settingsFactory = settingsFactory;
-				_services = services;
-			}
 
 			public Policies Get()
 			{
@@ -165,7 +120,7 @@ namespace Dodo.HttpClientResiliencePolicies
 
 				lock (_sync)
 				{
-					return _policies ??= new Policies(_settingsFactory(_services));
+					return _policies ??= new Policies(settingsFactory(services));
 				}
 			}
 		}

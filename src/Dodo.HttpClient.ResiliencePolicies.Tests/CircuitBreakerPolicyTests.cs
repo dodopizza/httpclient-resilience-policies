@@ -17,18 +17,11 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 {
 	[TestFixture(false)]
 	[TestFixture(true)]
-	public class CircuitBreakerTests
+	public class CircuitBreakerTests(bool useSettingsFactory)
 	{
-		private readonly bool _useSettingsFactory;
+		private readonly List<ServiceProvider> _providers = new();
 
-		public CircuitBreakerTests(bool useSettingsFactory)
-		{
-			_useSettingsFactory = useSettingsFactory;
-		}
-
-		private readonly List<ServiceProvider> _providers = new List<ServiceProvider>();
-
-		private HttpClientWrapperBuilder Builder => new HttpClientWrapperBuilder(_useSettingsFactory);
+		private HttpClientWrapperBuilder Builder => new(useSettingsFactory);
 
 		[TearDown]
 		public void DisposeProviders()
@@ -246,7 +239,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		{
 			var services = new ServiceCollection();
 			var builder = services.AddHttpClient("TestClient");
-			if (_useSettingsFactory)
+			if (useSettingsFactory)
 			{
 				builder.AddResiliencePolicies(_ => settings);
 			}

@@ -10,16 +10,9 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 {
 	[TestFixture(false)]
 	[TestFixture(true)]
-	public class TimeoutPolicyTests
+	public class TimeoutPolicyTests(bool useSettingsFactory)
 	{
-		private readonly bool _useSettingsFactory;
-
-		public TimeoutPolicyTests(bool useSettingsFactory)
-		{
-			_useSettingsFactory = useSettingsFactory;
-		}
-
-		private HttpClientWrapperBuilder Builder => new HttpClientWrapperBuilder(_useSettingsFactory);
+		private HttpClientWrapperBuilder Builder => new(useSettingsFactory);
 
 		[Test]
 		public async Task Should_retry_5_times_200_status_code_because_of_per_try_timeout()

@@ -5,25 +5,18 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Dodo.HttpClientResiliencePolicies.Tests.DSL
 {
-	public sealed class HttpClientWrapper : IDisposable
+	public sealed class HttpClientWrapper(
+		ServiceProvider services,
+		HttpClient client,
+		MockHttpMessageHandler handler) : IDisposable
 	{
-		private readonly ServiceProvider _services;
-		private readonly MockHttpMessageHandler _handler;
-
-		public HttpClient Client { get; }
-		public long NumberOfCalls => _handler.NumberOfCalls;
-
-		public HttpClientWrapper(ServiceProvider services, HttpClient client, MockHttpMessageHandler handler)
-		{
-			_services = services;
-			Client = client;
-			_handler = handler;
-		}
+		public HttpClient Client { get; } = client;
+		public long NumberOfCalls => handler.NumberOfCalls;
 
 		public void Dispose()
 		{
 			Client.Dispose();
-			_services.Dispose();
+			services.Dispose();
 		}
 	}
 }
