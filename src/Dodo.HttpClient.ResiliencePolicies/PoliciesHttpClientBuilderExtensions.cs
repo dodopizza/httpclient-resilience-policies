@@ -49,7 +49,9 @@ namespace Dodo.HttpClientResiliencePolicies
 		/// </summary>
 		/// <param name="clientBuilder">Configured HttpClient builder.</param>
 		/// <param name="settingsFactory">
-		/// Creates custom resilience policy settings. It is called once, on the first request of the client.
+		/// Creates custom resilience policy settings. It is called on the first request of the client,
+		/// and again on the next request if it throws. It receives the service provider of the first
+		/// handler's scope, which the settings outlive, so resolve only singleton services from it.
 		/// </param>
 		/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to configure the client.</returns>
 		public static IHttpClientBuilder AddResiliencePolicies(

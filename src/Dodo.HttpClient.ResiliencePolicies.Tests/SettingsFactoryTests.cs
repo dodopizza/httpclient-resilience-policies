@@ -64,17 +64,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var client = CreateClient(
 				HttpStatusCode.ServiceUnavailable,
 				_ => { },
-				_ => new ResiliencePoliciesSettings
-				{
-					OverallTimeout = TimeSpan.FromSeconds(5),
-					RetryPolicySettings = RetryPolicySettings.Constant(5, TimeSpan.FromMilliseconds(100)),
-					CircuitBreakerPolicySettings = new CircuitBreakerPolicySettings(
-						failureThreshold: 0.5,
-						minimumThroughput: 2,
-						durationOfBreak: TimeSpan.FromMinutes(1),
-						samplingDuration: TimeSpan.FromMilliseconds(20)),
-					OnBreak = (response, time) => Interlocked.Increment(ref breaks),
-				});
+				_ => BuildBreakingSettings(() => Interlocked.Increment(ref breaks)));
 
 			await Assert.CatchAsync<BrokenCircuitException>(async () =>
 				await Helper.InvokeMultipleHttpRequests(client, 4));
@@ -85,12 +75,43 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		}
 
 		[Test]
+		public async Task Should_keep_circuit_open_after_handler_rotation()
+		{
+			var factoryCalls = 0;
+			var handlersCreated = 0;
+			var services = new ServiceCollection();
+			services
+				.AddHttpClient(ClientName)
+				.AddResiliencePolicies(_ =>
+				{
+					Interlocked.Increment(ref factoryCalls);
+					return BuildBreakingSettings(() => { });
+				})
+				.ConfigurePrimaryHttpMessageHandler(() =>
+				{
+					Interlocked.Increment(ref handlersCreated);
+					return new MockHttpMessageHandler(HttpStatusCode.ServiceUnavailable, TimeSpan.Zero);
+				})
+				.SetHandlerLifetime(TimeSpan.FromSeconds(1));
+			var factory = services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
+
+			await Assert.CatchAsync<BrokenCircuitException>(async () =>
+				await Helper.InvokeMultipleHttpRequests(factory.CreateClient(ClientName), 4));
+			await Task.Delay(TimeSpan.FromSeconds(1.5));
+			await Assert.CatchAsync<BrokenCircuitException>(async () =>
+				await Helper.InvokeMultipleHttpRequests(factory.CreateClient(ClientName), 1));
+
+			Assert.That(handlersCreated, Is.EqualTo(2));
+			Assert.That(factoryCalls, Is.EqualTo(1));
+		}
+
+		[Test]
 		public void Should_throw_when_settings_factory_is_null()
 		{
 			var builder = new ServiceCollection().AddHttpClient(ClientName);
 
 			Assert.Throws<ArgumentNullException>(() =>
-				builder.AddResiliencePolicies((Func<IServiceProvider, ResiliencePoliciesSettings>) null));
+				builder.AddResiliencePolicies((Func<IServiceProvider, ResiliencePoliciesSettings>)null));
 		}
 
 		private static HttpClient CreateClient(
@@ -107,6 +128,21 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.ConfigurePrimaryHttpMessageHandler(() => handler);
 
 			return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
+		}
+
+		private static ResiliencePoliciesSettings BuildBreakingSettings(Action onBreak)
+		{
+			return new ResiliencePoliciesSettings
+			{
+				OverallTimeout = TimeSpan.FromSeconds(5),
+				RetryPolicySettings = RetryPolicySettings.Constant(5, TimeSpan.FromMilliseconds(100)),
+				CircuitBreakerPolicySettings = new CircuitBreakerPolicySettings(
+					failureThreshold: 0.5,
+					minimumThroughput: 2,
+					durationOfBreak: TimeSpan.FromMinutes(1),
+					samplingDuration: TimeSpan.FromMilliseconds(20)),
+				OnBreak = (response, time) => onBreak(),
+			};
 		}
 
 		private sealed class Marker
