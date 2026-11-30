@@ -67,14 +67,18 @@ jobs:
         with:
           dotnet-version: 11.0.x
 
-      - name: Build and publish library to NuGet
+      - name: Build and pack library
         env:
           VERSION_SUFFIX: ${{ steps.extract-version-suffix.outputs.version_suffix }}
-          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
         run: |
           dotnet build --configuration Release ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj
           dotnet pack --no-restore --no-build --configuration Release --version-suffix "$VERSION_SUFFIX" --output out/ ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj
-          dotnet nuget push out/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
+
+      # Only this step sees the key: restore and build run MSBuild code from packages.
+      - name: Publish library to NuGet
+        env:
+          NUGET_API_KEY: ${{ secrets.NUGET_API_KEY }}
+        run: dotnet nuget push out/*.nupkg --source https://api.nuget.org/v3/index.json --api-key "$NUGET_API_KEY"
 
       - uses: actions/upload-artifact@v4
         with:
