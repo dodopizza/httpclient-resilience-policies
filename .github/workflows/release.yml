@@ -27,9 +27,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # The SDK from global.json builds every target, the matrix version brings the runtime the tests run on.
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
         with:
+          global-json-file: global.json
           dotnet-version: ${{ matrix.dotnet.version }}
 
       - name: Run tests
@@ -69,7 +71,7 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 11.0.x
+          global-json-file: global.json
 
       - name: Build and pack library
         env:
