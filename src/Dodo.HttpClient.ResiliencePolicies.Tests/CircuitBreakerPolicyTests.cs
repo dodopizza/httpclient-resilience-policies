@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Threading.Tasks;
@@ -9,12 +11,32 @@ using Dodo.HttpClientResiliencePolicies.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 using NUnit.Framework;
 using Polly.CircuitBreaker;
+using Polly.Timeout;
 
 namespace Dodo.HttpClientResiliencePolicies.Tests
 {
-	[TestFixture]
+	[TestFixture(false)]
+	[TestFixture(true)]
 	public class CircuitBreakerTests
 	{
+		private readonly bool _useSettingsFactory;
+
+		public CircuitBreakerTests(bool useSettingsFactory)
+		{
+			_useSettingsFactory = useSettingsFactory;
+		}
+
+		private readonly List<ServiceProvider> _providers = new List<ServiceProvider>();
+
+		private HttpClientWrapperBuilder Builder => new HttpClientWrapperBuilder(_useSettingsFactory);
+
+		[TearDown]
+		public void DisposeProviders()
+		{
+			_providers.ForEach(provider => provider.Dispose());
+			_providers.Clear();
+		}
+
 		[Test]
 		public async Task Should_break_after_4_concurrent_calls()
 		{
@@ -26,7 +48,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				RetryPolicySettings = RetryPolicySettings.Constant(retryCount, TimeSpan.FromMilliseconds(100)),
 				CircuitBreakerPolicySettings = BuildCircuitBreakerSettings(minimumThroughput),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithStatusCode(HttpStatusCode.ServiceUnavailable)
 				.WithResiliencePolicySettings(settings)
 				.Please();
@@ -46,10 +68,10 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var settings = new ResiliencePoliciesSettings
 			{
 				OverallTimeout = TimeSpan.FromSeconds(5),
-				RetryPolicySettings =RetryPolicySettings.Constant(retryCount, TimeSpan.FromMilliseconds(50)),
+				RetryPolicySettings = RetryPolicySettings.Constant(retryCount, TimeSpan.FromMilliseconds(50)),
 				CircuitBreakerPolicySettings = BuildCircuitBreakerSettings(minimumThroughput),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithHostAndStatusCode("ru-prod.com", HttpStatusCode.ServiceUnavailable)
 				.WithHostAndStatusCode("ee-prod.com", HttpStatusCode.OK)
 				.WithResiliencePolicySettings(settings)
@@ -78,7 +100,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				CircuitBreakerPolicySettings = BuildCircuitBreakerSettings(minimumThroughput),
 				ExtraBreakCondition = BreakConditions.None
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithStatusCode(HttpStatusCode.TooManyRequests)
 				.WithResiliencePolicySettings(settings)
 				.Please();
@@ -91,15 +113,83 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		}
 
 		[Test]
+		public async Task Should_break_on_429_by_default()
+		{
+			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.TooManyRequests);
+			var client = CreateClient(handler, BuildRecoverySettings());
+
+			await client.GetAsync("http://localhost");
+			await client.GetAsync("http://localhost");
+
+			await Assert.CatchAsync<BrokenCircuitException>(async () => await client.GetAsync("http://localhost"));
+		}
+
+		[Test]
+		public async Task Should_break_on_extra_break_condition()
+		{
+			var settings = BuildRecoverySettings();
+			settings.ExtraBreakCondition = response => response.StatusCode == HttpStatusCode.NotFound;
+			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.NotFound);
+			var client = CreateClient(handler, settings);
+
+			await client.GetAsync("http://localhost");
+			await client.GetAsync("http://localhost");
+
+			await Assert.CatchAsync<BrokenCircuitException>(async () => await client.GetAsync("http://localhost"));
+		}
+
+		[Test]
+		public async Task Should_break_on_timeouts_per_try()
+		{
+			var settings = new ResiliencePoliciesSettings
+			{
+				OverallTimeout = TimeSpan.FromSeconds(5),
+				TimeoutPerTry = TimeSpan.FromMilliseconds(50),
+				RetryPolicySettings = RetryPolicySettings.Constant(0),
+				CircuitBreakerPolicySettings = BuildCircuitBreakerSettings(2),
+			};
+			using var wrapper = Builder
+				.WithStatusCode(HttpStatusCode.OK)
+				.WithResponseLatency(TimeSpan.FromMilliseconds(500))
+				.WithResiliencePolicySettings(settings)
+				.Please();
+
+			await Assert.CatchAsync<TimeoutRejectedException>(async () => await wrapper.Client.GetAsync("http://localhost"));
+			await Assert.CatchAsync<TimeoutRejectedException>(async () => await wrapper.Client.GetAsync("http://localhost"));
+			await Assert.CatchAsync<BrokenCircuitException>(async () => await wrapper.Client.GetAsync("http://localhost"));
+
+			Assert.That(wrapper.NumberOfCalls, Is.EqualTo(2));
+		}
+
+		[Test]
+		public async Task Should_not_break_below_failure_threshold()
+		{
+			var settings = BuildRecoverySettings();
+			settings.CircuitBreakerPolicySettings = new CircuitBreakerPolicySettings(
+				failureThreshold: 0.9,
+				minimumThroughput: 2,
+				durationOfBreak: TimeSpan.FromMinutes(1),
+				samplingDuration: TimeSpan.FromSeconds(10));
+			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.ServiceUnavailable);
+			var client = CreateClient(handler, settings);
+
+			await client.GetAsync("http://localhost");
+			handler.StatusCode = HttpStatusCode.OK;
+			await client.GetAsync("http://localhost");
+			// One failure out of two is 0.5: it opens the breaker at the default threshold, but not at 0.9.
+			var response = await client.GetAsync("http://localhost");
+
+			Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+		}
+
+		[Test]
 		public async Task Should_half_open_and_reset_after_break_when_host_recovers()
 		{
-			var breaks = 0;
-			var halfOpens = 0;
-			var resets = 0;
+			var events = new ConcurrentQueue<string>();
 			var settings = BuildRecoverySettings();
-			settings.OnBreak = (_, __) => breaks++;
-			settings.OnHalfOpen = () => halfOpens++;
-			settings.OnReset = () => resets++;
+			settings.OnBreak = (_, __) => events.Enqueue("break");
+			settings.OnHalfOpen = () => events.Enqueue("half-open");
+			settings.OnReset = () => events.Enqueue("reset");
 			var handler = new SwitchableHttpMessageHandler(HttpStatusCode.ServiceUnavailable);
 			var client = CreateClient(handler, settings);
 
@@ -112,9 +202,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var response = await client.GetAsync("http://localhost");
 
 			Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
-			Assert.That(breaks, Is.EqualTo(1));
-			Assert.That(halfOpens, Is.EqualTo(1));
-			Assert.That(resets, Is.EqualTo(1));
+			Assert.That(events, Is.EqualTo(new[] { "break", "half-open", "reset" }));
 		}
 
 		[Test]
@@ -136,7 +224,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			Assert.That(closedResponse.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 		}
 
-		private static readonly TimeSpan RecoveryBreak = TimeSpan.FromMilliseconds(200);
+		// Long enough for the request right after the break to still find the circuit open on a slow runner.
+		private static readonly TimeSpan RecoveryBreak = TimeSpan.FromSeconds(1);
 
 		private static ResiliencePoliciesSettings BuildRecoverySettings()
 		{
@@ -151,15 +240,24 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			};
 		}
 
-		private static HttpClient CreateClient(HttpMessageHandler handler, ResiliencePoliciesSettings settings)
+		private HttpClient CreateClient(HttpMessageHandler handler, ResiliencePoliciesSettings settings)
 		{
 			var services = new ServiceCollection();
-			services
-				.AddHttpClient("TestClient")
-				.AddResiliencePolicies(settings)
-				.ConfigurePrimaryHttpMessageHandler(() => handler);
+			var builder = services.AddHttpClient("TestClient");
+			if (_useSettingsFactory)
+			{
+				builder.AddResiliencePolicies(_ => settings);
+			}
+			else
+			{
+				builder.AddResiliencePolicies(settings);
+			}
 
-			return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient("TestClient");
+			builder.ConfigurePrimaryHttpMessageHandler(() => handler);
+
+			var provider = services.BuildServiceProvider();
+			_providers.Add(provider);
+			return provider.GetRequiredService<IHttpClientFactory>().CreateClient("TestClient");
 		}
 
 		private static CircuitBreakerPolicySettings BuildCircuitBreakerSettings(int throughput)
@@ -168,7 +266,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				failureThreshold: 0.5,
 				minimumThroughput: throughput,
 				durationOfBreak: TimeSpan.FromMinutes(1),
-				samplingDuration: TimeSpan.FromMilliseconds(20)
+				// Long enough for the failures that open the breaker to fall into one window on a slow runner.
+				samplingDuration: TimeSpan.FromSeconds(10)
 			);
 		}
 	}

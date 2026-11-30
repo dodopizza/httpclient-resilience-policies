@@ -8,9 +8,19 @@ using Polly.Timeout;
 
 namespace Dodo.HttpClientResiliencePolicies.Tests
 {
-	[TestFixture]
+	[TestFixture(false)]
+	[TestFixture(true)]
 	public class TimeoutPolicyTests
 	{
+		private readonly bool _useSettingsFactory;
+
+		public TimeoutPolicyTests(bool useSettingsFactory)
+		{
+			_useSettingsFactory = useSettingsFactory;
+		}
+
+		private HttpClientWrapperBuilder Builder => new HttpClientWrapperBuilder(_useSettingsFactory);
+
 		[Test]
 		public async Task Should_retry_5_times_200_status_code_because_of_per_try_timeout()
 		{
@@ -20,7 +30,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				TimeoutPerTry = TimeSpan.FromMilliseconds(100),
 				RetryPolicySettings = RetryPolicySettings.Constant(retryCount, TimeSpan.FromMilliseconds(200)),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithStatusCode(HttpStatusCode.OK)
 				.WithResponseLatency(TimeSpan.FromMilliseconds(200))
 				.WithResiliencePolicySettings(settings)
@@ -41,9 +51,10 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				OverallTimeout = TimeSpan.FromMilliseconds(200),
 				RetryPolicySettings = RetryPolicySettings.Constant(retryCount, TimeSpan.FromMilliseconds(1)),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithStatusCode(HttpStatusCode.ServiceUnavailable)
-				.WithResponseLatency(TimeSpan.FromMilliseconds(100))
+				// The second call would end at about 300 ms, well after the 200 ms overall timeout.
+				.WithResponseLatency(TimeSpan.FromMilliseconds(150))
 				.WithResiliencePolicySettings(settings)
 				.Please();
 
@@ -59,7 +70,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			{
 				OverallTimeout = TimeSpan.FromMilliseconds(100),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithStatusCode(HttpStatusCode.OK)
 				.WithResponseLatency(TimeSpan.FromMilliseconds(200))
 				.WithResiliencePolicySettings(settings)
@@ -80,7 +91,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				TimeoutPerTry = TimeSpan.FromMilliseconds(200),
 				RetryPolicySettings = RetryPolicySettings.Constant(retryCount, TimeSpan.FromMilliseconds(200)),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithStatusCode(HttpStatusCode.OK)
 				.WithResponseLatency(TimeSpan.FromMilliseconds(300))
 				.WithResiliencePolicySettings(settings)
@@ -101,7 +112,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				OverallTimeout =
 					TimeSpan.FromMilliseconds(overallTimeoutInMilliseconds),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Builder
 				.WithResiliencePolicySettings(settings)
 				.Please();
 

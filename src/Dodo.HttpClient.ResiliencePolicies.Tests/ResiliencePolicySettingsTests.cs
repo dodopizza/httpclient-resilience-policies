@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Http;
+using System.Threading;
 using System.Threading.Tasks;
 using Dodo.HttpClientResiliencePolicies.CircuitBreakerPolicy;
 using Dodo.HttpClientResiliencePolicies.RetryPolicy;
@@ -20,9 +21,9 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var settings = new ResiliencePoliciesSettings
 			{
 				RetryPolicySettings = RetryPolicySettings.Constant(Defaults.Retry.RetryCount),
-				OnRetry = (_, __) => { retryCounter++; },
+				OnRetry = (_, __) => Interlocked.Increment(ref retryCounter),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Create.HttpClientWrapperWrapperBuilder
 				.WithStatusCode(HttpStatusCode.ServiceUnavailable)
 				.WithResiliencePolicySettings(settings)
 				.Please();
@@ -38,10 +39,10 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 			var retryCounter = 0;
 			var settings = new ResiliencePoliciesSettings
 			{
-				OnRetry = (_, __) => { retryCounter++; },
+				OnRetry = (_, __) => Interlocked.Increment(ref retryCounter),
 				RetryPolicySettings = RetryPolicySettings.Constant(Defaults.Retry.RetryCount),
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Create.HttpClientWrapperWrapperBuilder
 				.WithStatusCode(HttpStatusCode.ServiceUnavailable)
 				.WithResiliencePolicySettings(settings)
 				.Please();
@@ -59,7 +60,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				RetryPolicySettings = RetryPolicySettings.Constant(Defaults.Retry.RetryCount),
 				OnRetry = null,
 			};
-			var wrapper = Create.HttpClientWrapperWrapperBuilder
+			using var wrapper = Create.HttpClientWrapperWrapperBuilder
 				.WithStatusCode(HttpStatusCode.ServiceUnavailable)
 				.WithResiliencePolicySettings(settings)
 				.Please();

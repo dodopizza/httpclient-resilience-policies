@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Net.Http.Headers;
 using Dodo.HttpClientResiliencePolicies.Tests.Fakes;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -15,10 +16,16 @@ namespace Dodo.HttpClientResiliencePolicies.Tests.DSL
 		private readonly Dictionary<string, HttpStatusCode> _hostsResponseCodes =
 			new Dictionary<string, HttpStatusCode>();
 
+		private readonly bool _useSettingsFactory;
 		private ResiliencePoliciesSettings _resiliencePoliciesSettings;
 		private TimeSpan _responseLatency = TimeSpan.Zero;
 		private TimeSpan? _retryAfterSpan;
 		private DateTime? _retryAfterDate;
+
+		public HttpClientWrapperBuilder(bool useSettingsFactory = false)
+		{
+			_useSettingsFactory = useSettingsFactory;
+		}
 
 		public HttpClientWrapperBuilder WithStatusCode(HttpStatusCode statusCode)
 		{
@@ -72,15 +79,22 @@ namespace Dodo.HttpClientResiliencePolicies.Tests.DSL
 
 			var settings = _resiliencePoliciesSettings ?? new ResiliencePoliciesSettings();
 			var services = new ServiceCollection();
-			services
-				.AddJsonClient<IMockJsonClient, MockJsonClient>(_uri, settings, ClientName)
-				.ConfigurePrimaryHttpMessageHandler(() => handler);
+			var builder = _useSettingsFactory
+				// Same client as AddJsonClient, with the policies from the settings factory overload.
+				? services
+					.AddHttpClient<IMockJsonClient, MockJsonClient>(ClientName, client =>
+					{
+						client.BaseAddress = _uri;
+						client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+						client.Timeout = settings.OverallTimeout + TimeSpan.FromMilliseconds(1000);
+					})
+					.AddResiliencePolicies(_ => settings)
+				: services.AddJsonClient<IMockJsonClient, MockJsonClient>(_uri, settings, ClientName);
+			builder.ConfigurePrimaryHttpMessageHandler(() => handler);
 
 			var serviceProvider = services.BuildServiceProvider();
-			var factory = serviceProvider.GetService<IHttpClientFactory>();
-			var client = factory?.CreateClient(ClientName) ??
-			             throw new NullReferenceException($"\"{nameof(factory)}\" was not created properly");
-			return new HttpClientWrapper(client, handler);
+			var client = serviceProvider.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
+			return new HttpClientWrapper(serviceProvider, client, handler);
 		}
 	}
 }

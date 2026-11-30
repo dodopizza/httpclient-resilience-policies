@@ -35,6 +35,36 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		}
 
 		[Test]
+		public void Default_should_be_jitter_around_default_median()
+		{
+			// Jitter around a two second median adds up to far more than constant 20 ms delays.
+			var total = Enumerable.Range(0, 20)
+				.SelectMany(_ => new RetryPolicySettings().SleepProvider.Durations)
+				.Aggregate(TimeSpan.Zero, (sum, delay) => sum + delay);
+
+			Assert.That(total, Is.GreaterThan(TimeSpan.FromSeconds(8)));
+		}
+
+		[Test]
+		public void Constant_should_use_given_delay()
+		{
+			var delay = TimeSpan.FromMilliseconds(70);
+
+			var settings = RetryPolicySettings.Constant(2, delay);
+
+			Assert.That(settings.SleepProvider.Durations, Is.EqualTo(new[] { delay, delay }));
+		}
+
+		[Test]
+		public void Jitter_should_scale_with_given_median()
+		{
+			static TimeSpan Total(TimeSpan median) => RetryPolicySettings.Jitter(50, median).SleepProvider.Durations
+				.Aggregate(TimeSpan.Zero, (sum, delay) => sum + delay);
+
+			Assert.That(Total(TimeSpan.FromSeconds(1)), Is.GreaterThan(Total(TimeSpan.FromMilliseconds(1)) * 100));
+		}
+
+		[Test]
 		public void Constant_should_use_default_initial_delay()
 		{
 			var settings = RetryPolicySettings.Constant(3);

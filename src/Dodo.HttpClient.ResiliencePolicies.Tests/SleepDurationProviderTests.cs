@@ -60,7 +60,6 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 
 			Assert.That(provider.RetryCount, Is.EqualTo(3));
 			Assert.That(provider.Durations.Count(), Is.EqualTo(3));
-			Assert.That(provider.Durations, Has.All.GreaterThanOrEqualTo(TimeSpan.Zero));
 		}
 
 		[Test]

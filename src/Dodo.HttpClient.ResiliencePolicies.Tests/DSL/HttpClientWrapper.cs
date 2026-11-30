@@ -1,20 +1,29 @@
+using System;
 using System.Net.Http;
 using Dodo.HttpClientResiliencePolicies.Tests.Fakes;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Dodo.HttpClientResiliencePolicies.Tests.DSL
 {
-	public class HttpClientWrapper
+	public sealed class HttpClientWrapper : IDisposable
 	{
-		private readonly HttpClient _client;
+		private readonly ServiceProvider _services;
 		private readonly MockHttpMessageHandler _handler;
 
-		public HttpClient Client => _client;
+		public HttpClient Client { get; }
 		public long NumberOfCalls => _handler.NumberOfCalls;
 
-		public HttpClientWrapper(HttpClient client, MockHttpMessageHandler handler)
+		public HttpClientWrapper(ServiceProvider services, HttpClient client, MockHttpMessageHandler handler)
 		{
-			_client = client;
+			_services = services;
+			Client = client;
 			_handler = handler;
+		}
+
+		public void Dispose()
+		{
+			Client.Dispose();
+			_services.Dispose();
 		}
 	}
 }

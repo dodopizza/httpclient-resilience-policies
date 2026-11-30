@@ -22,7 +22,8 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.AddHttpClient("TestClient")
 				.AddResiliencePolicies()
 				.ConfigurePrimaryHttpMessageHandler(() => handler);
-			var client = services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient("TestClient");
+			await using var provider = services.BuildServiceProvider();
+			using var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient("TestClient");
 
 			var response = await client.GetAsync("http://localhost");
 

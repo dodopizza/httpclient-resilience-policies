@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -17,6 +18,15 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 	public class SettingsFactoryTests
 	{
 		private const string ClientName = "TestClient";
+
+		private readonly List<ServiceProvider> _providers = new List<ServiceProvider>();
+
+		[TearDown]
+		public void DisposeProviders()
+		{
+			_providers.ForEach(provider => provider.Dispose());
+			_providers.Clear();
+		}
 
 		[Test]
 		public async Task Should_create_settings_once_with_services_from_container()
@@ -89,6 +99,57 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		}
 
 		[Test]
+		public async Task Should_create_settings_once_for_concurrent_first_requests()
+		{
+			const int requestCount = 16;
+			var factoryCalls = 0;
+			var client = CreateClient(
+				HttpStatusCode.OK,
+				_ => { },
+				_ =>
+				{
+					Interlocked.Increment(ref factoryCalls);
+					// Keep the first call busy while the other requests arrive.
+					Thread.Sleep(100);
+					return new ResiliencePoliciesSettings();
+				});
+			using var start = new ManualResetEventSlim();
+			var requests = Enumerable.Range(0, requestCount)
+				.Select(_ => Task.Run(async () =>
+				{
+					start.Wait();
+					return await client.GetAsync("http://localhost");
+				}))
+				.ToArray();
+
+			start.Set();
+			var responses = await Task.WhenAll(requests);
+
+			Assert.That(responses, Has.All.Property(nameof(HttpResponseMessage.StatusCode)).EqualTo(HttpStatusCode.OK));
+			Assert.That(factoryCalls, Is.EqualTo(1));
+		}
+
+		[Test]
+		public async Task Should_call_settings_factory_again_after_it_throws()
+		{
+			var factoryCalls = 0;
+			var client = CreateClient(
+				HttpStatusCode.OK,
+				_ => { },
+				_ => Interlocked.Increment(ref factoryCalls) == 1
+					? throw new InvalidOperationException("Not ready yet.")
+					: new ResiliencePoliciesSettings());
+
+			var exception = await Assert.CatchAsync<InvalidOperationException>(async () =>
+				await client.GetAsync("http://localhost"));
+			var response = await client.GetAsync("http://localhost");
+
+			Assert.That(exception.Message, Is.EqualTo("Not ready yet."));
+			Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+			Assert.That(factoryCalls, Is.EqualTo(2));
+		}
+
+		[Test]
 		public void Should_not_create_settings_until_first_request()
 		{
 			var factoryCalls = 0;
@@ -141,11 +202,18 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 					return new MockHttpMessageHandler(HttpStatusCode.ServiceUnavailable, TimeSpan.Zero);
 				})
 				.SetHandlerLifetime(TimeSpan.FromSeconds(1));
-			var factory = services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>();
+			await using var provider = services.BuildServiceProvider();
+			var factory = provider.GetRequiredService<IHttpClientFactory>();
 
 			await Assert.CatchAsync<BrokenCircuitException>(async () =>
 				await Helper.InvokeMultipleHttpRequests(factory.CreateClient(ClientName), 4));
-			await Task.Delay(TimeSpan.FromSeconds(1.5));
+			// The factory builds a new handler once the expiry timer of the first one has fired.
+			for (var deadline = DateTime.UtcNow.AddSeconds(15); handlersCreated < 2 && DateTime.UtcNow < deadline;)
+			{
+				await Task.Delay(200);
+				factory.CreateClient(ClientName).Dispose();
+			}
+
 			await Assert.CatchAsync<BrokenCircuitException>(async () =>
 				await Helper.InvokeMultipleHttpRequests(factory.CreateClient(ClientName), 1));
 
@@ -173,7 +241,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				builder.AddResiliencePolicies((Func<IServiceProvider, ResiliencePoliciesSettings>)null));
 		}
 
-		private static HttpClient CreateClient(
+		private HttpClient CreateClient(
 			HttpStatusCode statusCode,
 			Action<IServiceCollection> configureServices,
 			Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
@@ -186,7 +254,9 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 				.AddResiliencePolicies(settingsFactory)
 				.ConfigurePrimaryHttpMessageHandler(() => handler);
 
-			return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
+			var provider = services.BuildServiceProvider();
+			_providers.Add(provider);
+			return provider.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
 		}
 
 		private static ResiliencePoliciesSettings BuildBreakingSettings(Action onBreak)
@@ -199,7 +269,7 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 					failureThreshold: 0.5,
 					minimumThroughput: 2,
 					durationOfBreak: TimeSpan.FromMinutes(1),
-					samplingDuration: TimeSpan.FromMilliseconds(20)),
+					samplingDuration: TimeSpan.FromSeconds(10)),
 				OnBreak = (response, time) => onBreak(),
 			};
 		}
