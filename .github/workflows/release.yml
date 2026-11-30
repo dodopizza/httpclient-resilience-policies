@@ -60,12 +60,17 @@ jobs:
         id: extract-version-suffix
         env:
           PRERELEASE: ${{ github.event.release.prerelease }}
+          TAG: ${{ github.event.release.tag_name }}
           VERSION: ${{ steps.extract-version.outputs.package_version }}
         run: |
-          shopt -s extglob
-          suffix=${GITHUB_REF##*/v"${VERSION}"?(-)}
+          case "$TAG" in
+            "v${VERSION}") suffix="" ;;
+            "v${VERSION}-"?*) suffix="${TAG#"v${VERSION}-"}" ;;
+            *) echo "Release tag '$TAG' does not match VersionPrefix '$VERSION'"; exit 1 ;;
+          esac
           echo "Version suffix: $suffix"
-          if [ -z "${suffix// }" ] && [ "$PRERELEASE" == "true" ]; then exit 1; fi
+          if [ -z "$suffix" ] && [ "$PRERELEASE" == "true" ]; then exit 1; fi
+          if [ -n "$suffix" ] && [ "$PRERELEASE" != "true" ]; then exit 1; fi
           echo "version_suffix=$suffix" >> "$GITHUB_OUTPUT"
 
       - name: Setup dotnet
