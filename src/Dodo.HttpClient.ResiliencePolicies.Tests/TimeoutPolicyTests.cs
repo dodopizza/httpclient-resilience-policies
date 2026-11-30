@@ -1,6 +1,6 @@
 using System;
-using System.Threading.Tasks;
 using System.Net;
+using System.Threading.Tasks;
 using Dodo.HttpClientResiliencePolicies.RetryPolicy;
 using Dodo.HttpClientResiliencePolicies.Tests.DSL;
 using NUnit.Framework;
