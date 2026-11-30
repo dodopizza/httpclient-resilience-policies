@@ -5,6 +5,10 @@ on:
     branches:
       - master
 
+# Jobs that write releases raise this for themselves.
+permissions:
+  contents: read
+
 jobs:
   run-tests:
     runs-on: ubuntu-latest
