@@ -3,6 +3,7 @@ using System.Net.Http;
 using Dodo.HttpClientResiliencePolicies.CircuitBreakerPolicy;
 using Dodo.HttpClientResiliencePolicies.RetryPolicy;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Http;
 using Polly;
 using Polly.Extensions.Http;
 using Polly.Registry;
@@ -49,9 +50,9 @@ namespace Dodo.HttpClientResiliencePolicies
 		/// </summary>
 		/// <param name="clientBuilder">Configured HttpClient builder.</param>
 		/// <param name="settingsFactory">
-		/// Creates custom resilience policy settings. It is called on the first request of the client,
-		/// and again on the next request if it throws. It receives the service provider of the first
-		/// handler's scope, which the settings outlive, so resolve only singleton services from it.
+		/// Creates custom resilience policy settings. It is called on the first request of the named client,
+		/// and again on the next request if it throws or returns null. It receives the root service provider,
+		/// so resolve only singleton services from it, and it must not send requests through the same client.
 		/// </param>
 		/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to configure the client.</returns>
 		public static IHttpClientBuilder AddResiliencePolicies(
@@ -63,13 +64,27 @@ namespace Dodo.HttpClientResiliencePolicies
 				throw new ArgumentNullException(nameof(settingsFactory));
 			}
 
-			// Policies are built once and outlive handler rotation, so the circuit breaker keeps its state.
-			var policies = new LazyPolicies(settingsFactory);
+			// The policies are a singleton of the container: the factory gets the root provider, which outlives
+			// the scopes of rotated handlers, and the circuit breaker keeps its state across handlers.
+			var key = new object();
+			clientBuilder.Services.AddKeyedSingleton(key, (services, _) => new LazyPolicies(settingsFactory, services));
 			return clientBuilder
-				.AddPolicyHandler((services, _) => policies.Get(services).OverallTimeout)
-				.AddPolicyHandler((services, _) => policies.Get(services).Retry)
-				.AddPolicyHandler((services, message) => policies.Get(services).CircuitBreaker(message))
-				.AddPolicyHandler((services, _) => policies.Get(services).TimeoutPerTry);
+				.AddLazyPolicyHandler(key, (policies, _) => policies.OverallTimeout)
+				.AddLazyPolicyHandler(key, (policies, _) => policies.Retry)
+				.AddLazyPolicyHandler(key, (policies, message) => policies.CircuitBreaker(message))
+				.AddLazyPolicyHandler(key, (policies, _) => policies.TimeoutPerTry);
+		}
+
+		private static IHttpClientBuilder AddLazyPolicyHandler(
+			this IHttpClientBuilder clientBuilder,
+			object key,
+			Func<Policies, HttpRequestMessage, IAsyncPolicy<HttpResponseMessage>> selectPolicy)
+		{
+			return clientBuilder.AddHttpMessageHandler(services =>
+			{
+				var policies = services.GetRequiredKeyedService<LazyPolicies>(key);
+				return new PolicyHttpMessageHandler(message => selectPolicy(policies.Get(), message));
+			});
 		}
 
 		private static IHttpClientBuilder AddRetryPolicy(
@@ -132,14 +147,16 @@ namespace Dodo.HttpClientResiliencePolicies
 		{
 			private readonly object _sync = new object();
 			private readonly Func<IServiceProvider, ResiliencePoliciesSettings> _settingsFactory;
+			private readonly IServiceProvider _services;
 			private volatile Policies _policies;
 
-			public LazyPolicies(Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
+			public LazyPolicies(Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory, IServiceProvider services)
 			{
 				_settingsFactory = settingsFactory;
+				_services = services;
 			}
 
-			public Policies Get(IServiceProvider services)
+			public Policies Get()
 			{
 				if (_policies != null)
 				{
@@ -148,7 +165,7 @@ namespace Dodo.HttpClientResiliencePolicies
 
 				lock (_sync)
 				{
-					return _policies ??= new Policies(_settingsFactory(services));
+					return _policies ??= new Policies(_settingsFactory(_services));
 				}
 			}
 		}

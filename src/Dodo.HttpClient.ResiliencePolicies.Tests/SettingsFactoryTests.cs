@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
 using System.Threading;
@@ -38,6 +39,53 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 
 			Assert.That(factoryCalls, Is.EqualTo(1));
 			Assert.That(resolved, Is.SameAs(marker));
+		}
+
+		[Test]
+		public async Task Should_give_factory_the_root_provider()
+		{
+			Exception scopedResolution = null;
+			var services = new ServiceCollection();
+			services.AddScoped<Marker>();
+			services
+				.AddHttpClient(ClientName)
+				.AddResiliencePolicies(provider =>
+				{
+					// Scope validation rejects scoped services only on the root provider.
+					scopedResolution = Assert.Catch(() => provider.GetRequiredService<Marker>());
+					return new ResiliencePoliciesSettings();
+				})
+				.ConfigurePrimaryHttpMessageHandler(() => new MockHttpMessageHandler(HttpStatusCode.OK, TimeSpan.Zero));
+			await using var root = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+			await root.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName).GetAsync("http://localhost");
+
+			Assert.That(scopedResolution, Is.InstanceOf<InvalidOperationException>());
+		}
+
+		[Test]
+		public async Task Should_create_settings_per_container()
+		{
+			var resolved = new List<Marker>();
+			var services = new ServiceCollection();
+			services.AddSingleton<Marker>();
+			services
+				.AddHttpClient(ClientName)
+				.AddResiliencePolicies(provider =>
+				{
+					resolved.Add(provider.GetRequiredService<Marker>());
+					return new ResiliencePoliciesSettings();
+				})
+				.ConfigurePrimaryHttpMessageHandler(() => new MockHttpMessageHandler(HttpStatusCode.OK, TimeSpan.Zero));
+			await using var first = services.BuildServiceProvider();
+			await using var second = services.BuildServiceProvider();
+
+			await first.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName).GetAsync("http://localhost");
+			await second.GetRequiredService<IHttpClientFactory>().CreateClient(ClientName).GetAsync("http://localhost");
+
+			Assert.That(resolved, Has.Count.EqualTo(2));
+			Assert.That(resolved[0], Is.SameAs(first.GetRequiredService<Marker>()));
+			Assert.That(resolved[1], Is.SameAs(second.GetRequiredService<Marker>()));
 		}
 
 		[Test]

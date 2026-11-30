@@ -25,7 +25,8 @@ IHttpClientBuilder AddResiliencePolicies(this IHttpClientBuilder clientBuilder);
 // Pre-defined policies with custom settings
 IHttpClientBuilder AddResiliencePolicies(this IHttpClientBuilder clientBuilder, ResiliencePoliciesSettings settings)
 
-// Pre-defined policies with custom settings that need services from the container, e.g. a logger
+// Pre-defined policies with custom settings that need singleton services from the container, e.g. a logger.
+// The factory runs on the first request of the client and gets the root service provider.
 IHttpClientBuilder AddResiliencePolicies(this IHttpClientBuilder clientBuilder, Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
 ```
 
