@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>netstandard2.0;net6.0;net10.0;net11.0</TargetFrameworks>
+    <TargetFrameworks>net8.0;net9.0;net10.0;net11.0</TargetFrameworks>
     <LangVersion>8.0</LangVersion>
     <VersionPrefix>2.2.0</VersionPrefix>
     <Title>Dodo.HttpClient.ResiliencePolicies</Title>
@@ -13,10 +13,9 @@
     <PackageReference Include="Polly.Contrib.WaitAndRetry" Version="1.1.1"/>
   </ItemGroup>
 
-  <!-- Microsoft.Extensions packages follow the target: 2.1 for netstandard2.0, the target's own major otherwise. -->
+  <!-- Microsoft.Extensions packages follow the major version of the target. -->
   <PropertyGroup>
-    <ExtensionsVersion Condition="'$(TargetFramework)' == 'netstandard2.0'">2.1.0</ExtensionsVersion>
-    <ExtensionsVersion Condition="'$(TargetFramework)' != '' and '$(TargetFramework)' != 'netstandard2.0'">$([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)')).0</ExtensionsVersion>
+    <ExtensionsVersion Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)')).0</ExtensionsVersion>
   </PropertyGroup>
 
   <ItemGroup>
