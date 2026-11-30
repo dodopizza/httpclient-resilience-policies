@@ -1,7 +1,7 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks Condition="'$(Framework)' != 'net5.0'">netcoreapp3.1;net6.0</TargetFrameworks>
+    <TargetFrameworks Condition="'$(Framework)' != 'net5.0'">netcoreapp3.1;net6.0;net10.0;net11.0</TargetFrameworks>
     <TargetFramework Condition="'$(Framework)' == 'net5.0'">net5.0</TargetFramework>
     <LangVersion>8.0</LangVersion>
     <IsPackable>false</IsPackable>

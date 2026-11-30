@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        framework: [netcoreapp3.1, net5.0, net6.0]
+        framework: [netcoreapp3.1, net5.0, net6.0, net10.0, net11.0]
 
     name: ${{ matrix.framework }} – run tests
 
@@ -27,7 +27,7 @@ jobs:
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: 10.0.x
+          dotnet-version: 11.0.x
 
       - name: Run tests
         run: |
