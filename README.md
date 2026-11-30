@@ -15,7 +15,7 @@ You can just plug the with single line of code and your HttpClient will become m
 
 Version 3 targets .NET 8, 9, 10 and 11. Version 2.1.0 is the last one for .NET Standard 2.0, .NET Core 3.1, .NET 5 and .NET 6.
 
-When upgrading from version 2, note that `AddResiliencePolicies(null)` no longer compiles: cast `null` to `ResiliencePoliciesSettings` or drop the argument to use the defaults.
+When upgrading from version 2, note that `AddResiliencePolicies(null)` and `AddResiliencePolicies(new() { ... })` no longer compile, because the call matches both the settings and the settings factory overloads. Write `new ResiliencePoliciesSettings { ... }` instead of `new() { ... }`, and drop `null` to use the defaults.
 
 
 ## Functionality provided by the library
