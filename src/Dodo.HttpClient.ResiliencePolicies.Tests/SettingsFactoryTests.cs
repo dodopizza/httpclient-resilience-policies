@@ -222,14 +222,23 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		}
 
 		[Test]
-		public async Task Should_fail_request_when_settings_factory_returns_null()
+		public async Task Should_fail_request_and_call_settings_factory_again_when_it_returns_null()
 		{
-			var client = CreateClient(HttpStatusCode.OK, _ => { }, _ => null);
+			var factoryCalls = 0;
+			var client = CreateClient(
+				HttpStatusCode.OK,
+				_ => { },
+				_ => Interlocked.Increment(ref factoryCalls) == 1
+					? null
+					: new ResiliencePoliciesSettings());
 
 			var exception = await Assert.CatchAsync<InvalidOperationException>(async () =>
 				await client.GetAsync("http://localhost"));
+			var response = await client.GetAsync("http://localhost");
 
 			Assert.That(exception.Message, Does.Contain("returned null"));
+			Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK));
+			Assert.That(factoryCalls, Is.EqualTo(2));
 		}
 
 		[Test]
