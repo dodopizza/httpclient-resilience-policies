@@ -24,13 +24,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # SDK 11 builds every target, the matrix version brings the runtime the tests run on.
       - name: Setup dotnet
         uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: |
-            ${{ matrix.dotnet.version }}
-            11.0.x
+          dotnet-version: ${{ matrix.dotnet.version }}
 
       - name: Run tests
         run: |
