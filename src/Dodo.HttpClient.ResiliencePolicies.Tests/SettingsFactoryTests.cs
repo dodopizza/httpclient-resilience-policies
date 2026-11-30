@@ -1,0 +1,116 @@
+using System;
+using System.Net;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
+using Dodo.HttpClientResiliencePolicies.CircuitBreakerPolicy;
+using Dodo.HttpClientResiliencePolicies.RetryPolicy;
+using Dodo.HttpClientResiliencePolicies.Tests.Fakes;
+using Microsoft.Extensions.DependencyInjection;
+using NUnit.Framework;
+using Polly.CircuitBreaker;
+
+namespace Dodo.HttpClientResiliencePolicies.Tests
+{
+	[TestFixture]
+	public class SettingsFactoryTests
+	{
+		private const string ClientName = "TestClient";
+
+		[Test]
+		public async Task Should_create_settings_once_with_services_from_container()
+		{
+			var factoryCalls = 0;
+			Marker resolved = null;
+			var marker = new Marker();
+			var client = CreateClient(
+				HttpStatusCode.OK,
+				services => services.AddSingleton(marker),
+				provider =>
+				{
+					Interlocked.Increment(ref factoryCalls);
+					resolved = provider.GetRequiredService<Marker>();
+					return new ResiliencePoliciesSettings();
+				});
+
+			await Helper.InvokeMultipleHttpRequests(client, 4);
+			await Helper.InvokeMultipleHttpRequests(client, 4);
+
+			Assert.AreEqual(1, factoryCalls);
+			Assert.AreSame(marker, resolved);
+		}
+
+		[Test]
+		public void Should_not_create_settings_until_first_request()
+		{
+			var factoryCalls = 0;
+
+			CreateClient(
+				HttpStatusCode.OK,
+				_ => { },
+				_ =>
+				{
+					Interlocked.Increment(ref factoryCalls);
+					return new ResiliencePoliciesSettings();
+				});
+
+			Assert.AreEqual(0, factoryCalls);
+		}
+
+		[Test]
+		public void Should_break_and_keep_circuit_open_between_requests()
+		{
+			var breaks = 0;
+			var client = CreateClient(
+				HttpStatusCode.ServiceUnavailable,
+				_ => { },
+				_ => new ResiliencePoliciesSettings
+				{
+					OverallTimeout = TimeSpan.FromSeconds(5),
+					RetryPolicySettings = RetryPolicySettings.Constant(5, TimeSpan.FromMilliseconds(100)),
+					CircuitBreakerPolicySettings = new CircuitBreakerPolicySettings(
+						failureThreshold: 0.5,
+						minimumThroughput: 2,
+						durationOfBreak: TimeSpan.FromMinutes(1),
+						samplingDuration: TimeSpan.FromMilliseconds(20)),
+					OnBreak = (response, time) => Interlocked.Increment(ref breaks),
+				});
+
+			Assert.CatchAsync<BrokenCircuitException>(async () =>
+				await Helper.InvokeMultipleHttpRequests(client, 4));
+			Assert.CatchAsync<BrokenCircuitException>(async () =>
+				await Helper.InvokeMultipleHttpRequests(client, 1));
+
+			Assert.AreEqual(1, breaks);
+		}
+
+		[Test]
+		public void Should_throw_when_settings_factory_is_null()
+		{
+			var builder = new ServiceCollection().AddHttpClient(ClientName);
+
+			Assert.Throws<ArgumentNullException>(() =>
+				builder.AddResiliencePolicies((Func<IServiceProvider, ResiliencePoliciesSettings>) null));
+		}
+
+		private static HttpClient CreateClient(
+			HttpStatusCode statusCode,
+			Action<IServiceCollection> configureServices,
+			Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
+		{
+			var handler = new MockHttpMessageHandler(statusCode, TimeSpan.Zero);
+			var services = new ServiceCollection();
+			configureServices(services);
+			services
+				.AddHttpClient(ClientName)
+				.AddResiliencePolicies(settingsFactory)
+				.ConfigurePrimaryHttpMessageHandler(() => handler);
+
+			return services.BuildServiceProvider().GetRequiredService<IHttpClientFactory>().CreateClient(ClientName);
+		}
+
+		private sealed class Marker
+		{
+		}
+	}
+}

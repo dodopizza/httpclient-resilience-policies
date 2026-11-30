@@ -44,37 +44,45 @@ namespace Dodo.HttpClientResiliencePolicies
 				.AddTimeoutPolicy(settings.TimeoutPerTry);
 		}
 
+		/// <summary>
+		/// Adds and configures custom resilience policies using services from the application container.
+		/// </summary>
+		/// <param name="clientBuilder">Configured HttpClient builder.</param>
+		/// <param name="settingsFactory">
+		/// Creates custom resilience policy settings. It is called once, on the first request of the client.
+		/// </param>
+		/// <returns>An <see cref="IHttpClientBuilder"/> that can be used to configure the client.</returns>
 		public static IHttpClientBuilder AddResiliencePolicies(
 			this IHttpClientBuilder clientBuilder,
-			Func<IServiceProvider, ResiliencePoliciesSettings> configure)
+			Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
 		{
+			if (settingsFactory == null)
+			{
+				throw new ArgumentNullException(nameof(settingsFactory));
+			}
+
+			// Policies are built once and outlive handler rotation, so the circuit breaker keeps its state.
+			var policies = new LazyPolicies(settingsFactory);
 			return clientBuilder
-				.AddTimeoutPolicy(sp => configure(sp).OverallTimeout)
-				.AddRetryPolicy(sp => configure(sp).RetryPolicySettings)
-				.AddCircuitBreakerPolicy(sp => configure(sp).CircuitBreakerPolicySettings)
-				.AddTimeoutPolicy(sp => configure(sp).TimeoutPerTry);
+				.AddPolicyHandler((services, _) => policies.Get(services).OverallTimeout)
+				.AddPolicyHandler((services, _) => policies.Get(services).Retry)
+				.AddPolicyHandler((services, message) => policies.Get(services).CircuitBreaker(message))
+				.AddPolicyHandler((services, _) => policies.Get(services).TimeoutPerTry);
 		}
 
 		private static IHttpClientBuilder AddRetryPolicy(
 			this IHttpClientBuilder clientBuilder,
 			RetryPolicySettings settings)
 		{
-			return clientBuilder
-				.AddPolicyHandler(HttpPolicyExtensions
-					.HandleTransientHttpError()
-					.Or<TimeoutRejectedException>()
-					.WaitAndRetryAsync(settings));
+			return clientBuilder.AddPolicyHandler(BuildRetryPolicy(settings));
 		}
 
-		private static IHttpClientBuilder AddRetryPolicy(
-			this IHttpClientBuilder clientBuilder,
-			Func<IServiceProvider, RetryPolicySettings> configure)
+		private static IAsyncPolicy<HttpResponseMessage> BuildRetryPolicy(RetryPolicySettings settings)
 		{
-			return clientBuilder
-				.AddPolicyHandler((sp, _) => HttpPolicyExtensions
-					.HandleTransientHttpError()
-					.Or<TimeoutRejectedException>()
-					.WaitAndRetryAsync(configure(sp)));
+			return HttpPolicyExtensions
+				.HandleTransientHttpError()
+				.Or<TimeoutRejectedException>()
+				.WaitAndRetryAsync(settings);
 		}
 
 		private static IHttpClientBuilder AddCircuitBreakerPolicy(
@@ -86,31 +94,19 @@ namespace Dodo.HttpClientResiliencePolicies
 			// In this case we want to have separate CircuitBreaker metrics for each host.
 			// It allows us avoid situations when all requests to all hosts
 			// will be stopped by CircuitBreaker due to single host is not available.
+			return clientBuilder.AddPolicyHandler(BuildCircuitBreakerPolicySelector(settings));
+		}
+
+		private static Func<HttpRequestMessage, IAsyncPolicy<HttpResponseMessage>> BuildCircuitBreakerPolicySelector(
+			CircuitBreakerPolicySettings settings)
+		{
 			var registry = new PolicyRegistry();
-			return clientBuilder.AddPolicyHandler(message =>
+			return message =>
 			{
 				var policyKey = message.RequestUri.Host;
 				var policy = registry.GetOrAdd(policyKey, BuildCircuitBreakerPolicy(settings));
 				return policy;
-			});
-		}
-
-		private static IHttpClientBuilder AddCircuitBreakerPolicy(
-			this IHttpClientBuilder clientBuilder,
-			Func<IServiceProvider, CircuitBreakerPolicySettings> configure)
-		{
-			// This implementation takes into consideration situations
-			// when you use the only HttpClient against different hosts.
-			// In this case we want to have separate CircuitBreaker metrics for each host.
-			// It allows us avoid situations when all requests to all hosts
-			// will be stopped by CircuitBreaker due to single host is not available.
-			var registry = new PolicyRegistry();
-			return clientBuilder.AddPolicyHandler((sp, message) =>
-			{
-				var policyKey = message.RequestUri.Host;
-				var policy = registry.GetOrAdd(policyKey, BuildCircuitBreakerPolicy(configure(sp)));
-				return policy;
-			});
+			};
 		}
 
 		private static IAsyncPolicy<HttpResponseMessage> BuildCircuitBreakerPolicy(
@@ -130,11 +126,53 @@ namespace Dodo.HttpClientResiliencePolicies
 			return httpClientBuilder.AddPolicyHandler(Policy.TimeoutAsync<HttpResponseMessage>(timeout));
 		}
 
-		private static IHttpClientBuilder AddTimeoutPolicy(
-			this IHttpClientBuilder httpClientBuilder,
-			Func<IServiceProvider, TimeSpan> configure)
+		private sealed class LazyPolicies
 		{
-			return httpClientBuilder.AddPolicyHandler((sp, _) => Policy.TimeoutAsync<HttpResponseMessage>(configure(sp)));
+			private readonly object _sync = new object();
+			private readonly Func<IServiceProvider, ResiliencePoliciesSettings> _settingsFactory;
+			private volatile Policies _policies;
+
+			public LazyPolicies(Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
+			{
+				_settingsFactory = settingsFactory;
+			}
+
+			public Policies Get(IServiceProvider services)
+			{
+				if (_policies != null)
+				{
+					return _policies;
+				}
+
+				lock (_sync)
+				{
+					return _policies ??= new Policies(_settingsFactory(services));
+				}
+			}
+		}
+
+		private sealed class Policies
+		{
+			public Policies(ResiliencePoliciesSettings settings)
+			{
+				if (settings == null)
+				{
+					throw new InvalidOperationException("Resilience policies settings factory returned null.");
+				}
+
+				OverallTimeout = Policy.TimeoutAsync<HttpResponseMessage>(settings.OverallTimeout);
+				Retry = BuildRetryPolicy(settings.RetryPolicySettings);
+				CircuitBreaker = BuildCircuitBreakerPolicySelector(settings.CircuitBreakerPolicySettings);
+				TimeoutPerTry = Policy.TimeoutAsync<HttpResponseMessage>(settings.TimeoutPerTry);
+			}
+
+			public IAsyncPolicy<HttpResponseMessage> OverallTimeout { get; }
+
+			public IAsyncPolicy<HttpResponseMessage> Retry { get; }
+
+			public Func<HttpRequestMessage, IAsyncPolicy<HttpResponseMessage>> CircuitBreaker { get; }
+
+			public IAsyncPolicy<HttpResponseMessage> TimeoutPerTry { get; }
 		}
 	}
 }

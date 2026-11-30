@@ -24,6 +24,9 @@ IHttpClientBuilder AddResiliencePolicies(this IHttpClientBuilder clientBuilder);
 
 // Pre-defined policies with custom settings
 IHttpClientBuilder AddResiliencePolicies(this IHttpClientBuilder clientBuilder, ResiliencePoliciesSettings settings)
+
+// Pre-defined policies with custom settings that need services from the container, e.g. a logger
+IHttpClientBuilder AddResiliencePolicies(this IHttpClientBuilder clientBuilder, Func<IServiceProvider, ResiliencePoliciesSettings> settingsFactory)
 ```
 
 `AddResiliencePolicies` wraps HttpClient with four policies:
