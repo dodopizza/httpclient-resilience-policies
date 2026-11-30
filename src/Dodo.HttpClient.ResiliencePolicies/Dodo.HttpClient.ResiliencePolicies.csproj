@@ -17,14 +17,10 @@
     <PackageReference Include="Polly.Contrib.WaitAndRetry" Version="1.1.1"/>
   </ItemGroup>
 
-  <!-- Microsoft.Extensions packages follow the major version of the target. -->
-  <PropertyGroup>
-    <ExtensionsVersion Condition="'$(TargetFramework)' != ''">$([MSBuild]::GetTargetFrameworkVersion('$(TargetFramework)')).0</ExtensionsVersion>
-  </PropertyGroup>
-
+  <!-- One floor for every target, so apps pinned to an older major of these packages can still restore. -->
   <ItemGroup>
-    <PackageReference Include="Microsoft.Extensions.Http" Version="[$(ExtensionsVersion),)"/>
-    <PackageReference Include="Microsoft.Extensions.Http.Polly" Version="[$(ExtensionsVersion),)"/>
+    <PackageReference Include="Microsoft.Extensions.Http" Version="8.0.0"/>
+    <PackageReference Include="Microsoft.Extensions.Http.Polly" Version="8.0.0"/>
   </ItemGroup>
 
   <ItemGroup>
