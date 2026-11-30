@@ -58,7 +58,9 @@ namespace Dodo.HttpClientResiliencePolicies.Tests
 		[Test]
 		public void Jitter_should_scale_with_given_median()
 		{
-			static TimeSpan Total(TimeSpan median) => RetryPolicySettings.Jitter(50, median).SleepProvider.Durations
+			// Jitter delays grow exponentially with the attempt, so sum many short series instead of one long one.
+			static TimeSpan Total(TimeSpan median) => Enumerable.Range(0, 20)
+				.SelectMany(_ => RetryPolicySettings.Jitter(3, median).SleepProvider.Durations)
 				.Aggregate(TimeSpan.Zero, (sum, delay) => sum + delay);
 
 			Assert.That(Total(TimeSpan.FromSeconds(1)), Is.GreaterThan(Total(TimeSpan.FromMilliseconds(1)) * 100));
