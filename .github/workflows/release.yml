@@ -9,26 +9,28 @@ jobs:
     runs-on: ubuntu-latest
 
     strategy:
+      fail-fast: false
       matrix:
-        dotnet: [
-          { framework: netcoreapp3.1, version: 3.1.x },
-          { framework: net5.0, version: 5.0.x },
-          { framework: net6.0, version: 6.0.x },
-        ]
+        framework: [netcoreapp3.1, net5.0, net6.0]
 
-    name: ${{ matrix.dotnet.framework }} – run tests
+    name: ${{ matrix.framework }} – run tests
+
+    env:
+      # Runtimes 3.1 and 5.0 do not start on current runner images (no OpenSSL 1.x),
+      # so every target is built by one SDK and its tests run on that SDK's runtime.
+      DOTNET_ROLL_FORWARD: Major
 
     steps:
-      - uses: actions/checkout@v2
+      - uses: actions/checkout@v4
 
       - name: Setup dotnet
-        uses: actions/setup-dotnet@v1
+        uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: ${{ matrix.dotnet.version }}
+          dotnet-version: 10.0.x
 
       - name: Run tests
         run: |
-          dotnet test --configuration Release --framework ${{ matrix.dotnet.framework }} ./src/Dodo.HttpClient.ResiliencePolicies.Tests/Dodo.HttpClient.ResiliencePolicies.Tests.csproj /p:Framework=${{ matrix.dotnet.framework }}
+          dotnet test --configuration Release --framework ${{ matrix.framework }} ./src/Dodo.HttpClient.ResiliencePolicies.Tests/Dodo.HttpClient.ResiliencePolicies.Tests.csproj /p:Framework=${{ matrix.framework }}
 
 
   build-and-publish:
@@ -71,7 +73,7 @@ jobs:
           dotnet pack --no-restore --no-build --configuration Release --version-suffix "${{ steps.extract-version-suffix.outputs.version_suffix }}" --output out/ ./src/Dodo.HttpClient.ResiliencePolicies/Dodo.HttpClient.ResiliencePolicies.csproj
           dotnet nuget push out/*.nupkg --source https://api.nuget.org/v3/index.json --api-key ${{ secrets.NUGET_API_KEY }}
 
-      - uses: actions/upload-artifact@v2
+      - uses: actions/upload-artifact@v4
         with:
           name: NuGet package
           path: out/
@@ -84,7 +86,7 @@ jobs:
     needs: build-and-publish
 
     steps:
-      - uses: actions/download-artifact@v2
+      - uses: actions/download-artifact@v4
         with:
           name: NuGet package
           path: out
