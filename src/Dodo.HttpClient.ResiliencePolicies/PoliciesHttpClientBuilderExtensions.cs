@@ -106,7 +106,7 @@ namespace Dodo.HttpClientResiliencePolicies
 			return message =>
 			{
 				var policyKey = message.RequestUri.Host;
-				var policy = registry.GetOrAdd(policyKey, BuildCircuitBreakerPolicy(settings));
+				var policy = registry.GetOrAdd(policyKey, _ => BuildCircuitBreakerPolicy(settings));
 				return policy;
 			};
 		}
