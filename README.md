@@ -11,6 +11,12 @@ We already have a great library for this class of problems called [Polly](https:
 Main goal of our library is to hide this complexity from the end-users. It uses Polly under the hood and provides some pre-defined functionality with reasonable defaults and minimal settings to setup resilience policies atop of HttpClient.
 You can just plug the with single line of code and your HttpClient will become much more robust than before.
 
+## Supported frameworks
+
+Version 3 targets .NET 8, 9, 10 and 11. Version 2.1.0 is the last one for .NET Standard 2.0, .NET Core 3.1, .NET 5 and .NET 6.
+
+When upgrading from version 2, note that `AddResiliencePolicies(null)` no longer compiles: cast `null` to `ResiliencePoliciesSettings` or drop the argument to use the defaults.
+
 
 ## Functionality provided by the library
 
